@@ -32,6 +32,60 @@ extension TextAlignModeX on TextAlignMode {
   }
 }
 
+enum LayerFrameFit { contain, cover, fill, none }
+
+extension LayerFrameFitX on LayerFrameFit {
+  String get label {
+    switch (this) {
+      case LayerFrameFit.contain:
+        return 'Contain';
+      case LayerFrameFit.cover:
+        return 'Cover';
+      case LayerFrameFit.fill:
+        return 'Fill';
+      case LayerFrameFit.none:
+        return 'None';
+    }
+  }
+}
+
+enum LayerFrameAlignment {
+  topLeft,
+  topCenter,
+  topRight,
+  centerLeft,
+  center,
+  centerRight,
+  bottomLeft,
+  bottomCenter,
+  bottomRight,
+}
+
+extension LayerFrameAlignmentX on LayerFrameAlignment {
+  String get label {
+    switch (this) {
+      case LayerFrameAlignment.topLeft:
+        return 'Top left';
+      case LayerFrameAlignment.topCenter:
+        return 'Top center';
+      case LayerFrameAlignment.topRight:
+        return 'Top right';
+      case LayerFrameAlignment.centerLeft:
+        return 'Center left';
+      case LayerFrameAlignment.center:
+        return 'Center';
+      case LayerFrameAlignment.centerRight:
+        return 'Center right';
+      case LayerFrameAlignment.bottomLeft:
+        return 'Bottom left';
+      case LayerFrameAlignment.bottomCenter:
+        return 'Bottom center';
+      case LayerFrameAlignment.bottomRight:
+        return 'Bottom right';
+    }
+  }
+}
+
 class SvgPartState {
   const SvgPartState({required this.id, this.animationId});
 
@@ -49,14 +103,14 @@ class SvgPartState {
   }
 
   Map<String, dynamic> toJson() => {
-        'id': id,
-        if (animationId != null) 'animationId': animationId,
-      };
+    'id': id,
+    if (animationId != null) 'animationId': animationId,
+  };
 
   factory SvgPartState.fromJson(Map<String, dynamic> json) => SvgPartState(
-        id: json['id'] as String,
-        animationId: json['animationId'] as String?,
-      );
+    id: json['id'] as String,
+    animationId: json['animationId'] as String?,
+  );
 }
 
 class SvgStateConfig {
@@ -68,8 +122,8 @@ class SvgStateConfig {
       SvgStateConfig(parts: parts ?? this.parts);
 
   Map<String, dynamic> toJson() => {
-        'parts': parts.map((p) => p.toJson()).toList(),
-      };
+    'parts': parts.map((p) => p.toJson()).toList(),
+  };
 
   factory SvgStateConfig.fromJson(Map<String, dynamic> json) {
     final list = (json['parts'] as List? ?? const [])
@@ -95,6 +149,8 @@ class LayerModel {
     this.text = 'Text',
     this.fontSize = 24,
     this.textAlign = TextAlignMode.center,
+    this.frameFit = LayerFrameFit.contain,
+    this.frameAlignment = LayerFrameAlignment.center,
     this.visible = true,
     this.locked = false,
     this.animations = const [],
@@ -122,6 +178,8 @@ class LayerModel {
   final String text;
   final double fontSize;
   final TextAlignMode textAlign;
+  final LayerFrameFit frameFit;
+  final LayerFrameAlignment frameAlignment;
 
   final bool visible;
   final bool locked;
@@ -144,6 +202,8 @@ class LayerModel {
     String? text,
     double? fontSize,
     TextAlignMode? textAlign,
+    LayerFrameFit? frameFit,
+    LayerFrameAlignment? frameAlignment,
     bool? visible,
     bool? locked,
     List<AnimationTrack>? animations,
@@ -166,6 +226,8 @@ class LayerModel {
       text: text ?? this.text,
       fontSize: fontSize ?? this.fontSize,
       textAlign: textAlign ?? this.textAlign,
+      frameFit: frameFit ?? this.frameFit,
+      frameAlignment: frameAlignment ?? this.frameAlignment,
       visible: visible ?? this.visible,
       locked: locked ?? this.locked,
       animations: animations ?? this.animations,
@@ -174,25 +236,27 @@ class LayerModel {
   }
 
   Map<String, dynamic> toJson() => {
-        'id': id,
-        'name': name,
-        'type': type.name,
-        if (assetPath != null) 'assetPath': assetPath,
-        'x': x,
-        'y': y,
-        'width': width,
-        'height': height,
-        'rotation': rotation,
-        'opacity': opacity,
-        'color': color,
-        'text': text,
-        'fontSize': fontSize,
-        'textAlign': textAlign.name,
-        'visible': visible,
-        'locked': locked,
-        'animations': animations.map((a) => a.toJson()).toList(),
-        if (svgState != null) 'svgState': svgState!.toJson(),
-      };
+    'id': id,
+    'name': name,
+    'type': type.name,
+    if (assetPath != null) 'assetPath': assetPath,
+    'x': x,
+    'y': y,
+    'width': width,
+    'height': height,
+    'rotation': rotation,
+    'opacity': opacity,
+    'color': color,
+    'text': text,
+    'fontSize': fontSize,
+    'textAlign': textAlign.name,
+    'frameFit': frameFit.name,
+    'frameAlignment': frameAlignment.name,
+    'visible': visible,
+    'locked': locked,
+    'animations': animations.map((a) => a.toJson()).toList(),
+    if (svgState != null) 'svgState': svgState!.toJson(),
+  };
 
   factory LayerModel.fromJson(Map<String, dynamic> json) {
     return LayerModel(
@@ -215,6 +279,14 @@ class LayerModel {
       textAlign: TextAlignMode.values.firstWhere(
         (e) => e.name == json['textAlign'],
         orElse: () => TextAlignMode.center,
+      ),
+      frameFit: LayerFrameFit.values.firstWhere(
+        (e) => e.name == json['frameFit'],
+        orElse: () => LayerFrameFit.contain,
+      ),
+      frameAlignment: LayerFrameAlignment.values.firstWhere(
+        (e) => e.name == json['frameAlignment'],
+        orElse: () => LayerFrameAlignment.center,
       ),
       visible: json['visible'] as bool? ?? true,
       locked: json['locked'] as bool? ?? false,

@@ -33,6 +33,8 @@ void main() {
             y: 40,
             width: 120,
             height: 120,
+            frameFit: LayerFrameFit.cover,
+            frameAlignment: LayerFrameAlignment.bottomRight,
             animations: const [
               AnimationTrack(
                 id: 'anim-1',
@@ -63,6 +65,11 @@ void main() {
       expect(restored.canvasWidth, 640);
       expect(restored.layers, hasLength(1));
       expect(restored.layers.first.name, 'Cat');
+      expect(restored.layers.first.frameFit, LayerFrameFit.cover);
+      expect(
+        restored.layers.first.frameAlignment,
+        LayerFrameAlignment.bottomRight,
+      );
       expect(
         restored.layers.first.animations.first.preset,
         AnimationPreset.wiggle,
@@ -81,6 +88,18 @@ void main() {
       final back = SceneModel.fromJson(scene.toJson());
       expect(back.name, scene.name);
       expect(back.layers, isEmpty);
+    });
+
+    test('older layer JSON defaults frame layout', () {
+      final layer = LayerModel.fromJson({
+        'id': 'legacy',
+        'name': 'Legacy image',
+        'type': 'image',
+        'assetPath': 'assets/generated/images/cat.png',
+      });
+
+      expect(layer.frameFit, LayerFrameFit.contain);
+      expect(layer.frameAlignment, LayerFrameAlignment.center);
     });
   });
 }

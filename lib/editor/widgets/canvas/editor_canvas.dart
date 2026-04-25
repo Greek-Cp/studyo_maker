@@ -44,6 +44,7 @@ class _EditorCanvasState extends ConsumerState<EditorCanvas> {
     final state = ref.watch(editorProvider);
     final scene = state.scene;
     final scale = ref.watch(canvasZoomProvider);
+    final workspaceSize = _workspaceSize(state, scene);
 
     return DragTarget<AssetEntry>(
       onAcceptWithDetails: (details) {
@@ -57,9 +58,11 @@ class _EditorCanvasState extends ConsumerState<EditorCanvas> {
         double x = 40, y = 40;
         if (canvasRO != null) {
           final local = canvasRO.globalToLocal(details.offset);
+          final maxX = math.max(0.0, scene.canvasWidth - 200);
+          final maxY = math.max(0.0, scene.canvasHeight - 200);
           // Center the 200x200 layer on the drop point.
-          x = (local.dx / currentScale - 100).clamp(0, scene.canvasWidth - 200);
-          y = (local.dy / currentScale - 100).clamp(0, scene.canvasHeight - 200);
+          x = (local.dx / currentScale - 100).clamp(0.0, maxX).toDouble();
+          y = (local.dy / currentScale - 100).clamp(0.0, maxY).toDouble();
         }
 
         if (entry.type == AssetType.image) {
@@ -86,89 +89,99 @@ class _EditorCanvasState extends ConsumerState<EditorCanvas> {
           foregroundDecoration: candidateData.isNotEmpty
               ? BoxDecoration(
                   border: Border.all(
-                      color: Theme.of(context).colorScheme.primary, width: 2),
+                    color: Theme.of(context).colorScheme.primary,
+                    width: 2,
+                  ),
                 )
               : null,
           child: Stack(
-        children: [
-          Positioned.fill(
-            child: Focus(
-              focusNode: _focus,
-              autofocus: true,
-              onKeyEvent: (node, event) => _handleKey(event),
-              child: Listener(
-                onPointerSignal: (signal) {
-                  if (signal is PointerScrollEvent) {
-                    final isZoomModifier =
-                        HardwareKeyboard.instance.isControlPressed ||
+            children: [
+              Positioned.fill(
+                child: Focus(
+                  focusNode: _focus,
+                  autofocus: true,
+                  onKeyEvent: (node, event) => _handleKey(event),
+                  child: Listener(
+                    onPointerSignal: (signal) {
+                      if (signal is PointerScrollEvent) {
+                        final isZoomModifier =
+                            HardwareKeyboard.instance.isControlPressed ||
                             HardwareKeyboard.instance.isMetaPressed;
-                    if (isZoomModifier) {
-                      final delta = -signal.scrollDelta.dy * 0.0015;
-                      final newScale =
-                          (scale * (1 + delta)).clamp(0.2, 5.0).toDouble();
-                      ref.read(canvasZoomProvider.notifier).state = newScale;
-                    }
-                  }
-                },
-                // macOS trackpad gestures (two-finger swipe + pinch) send
-                // PointerPanZoom* events. `scale` controls zoom; `panDelta`
-                // gives pan so we can scroll the canvas view.
-                onPointerPanZoomStart: (_) {
-                  _pinchBaseScale = ref.read(canvasZoomProvider);
-                },
-                onPointerPanZoomUpdate: (e) {
-                  final base = _pinchBaseScale ?? scale;
-                  if (e.scale != 1.0) {
-                    final v = (base * e.scale).clamp(0.2, 5.0).toDouble();
-                    ref.read(canvasZoomProvider.notifier).state = v;
-                  }
-                  final dx = e.panDelta.dx;
-                  final dy = e.panDelta.dy;
-                  if (dx != 0 && _hScroll.hasClients) {
-                    final pos = _hScroll.position;
-                    final next = (pos.pixels - dx)
-                        .clamp(pos.minScrollExtent, pos.maxScrollExtent);
-                    _hScroll.jumpTo(next);
-                  }
-                  if (dy != 0 && _vScroll.hasClients) {
-                    final pos = _vScroll.position;
-                    final next = (pos.pixels - dy)
-                        .clamp(pos.minScrollExtent, pos.maxScrollExtent);
-                    _vScroll.jumpTo(next);
-                  }
-                },
-                onPointerPanZoomEnd: (_) {
-                  _pinchBaseScale = null;
-                },
-                child: GestureDetector(
-                  behavior: HitTestBehavior.translucent,
-                  onTap: () {
-                    _focus.requestFocus();
-                    ref.read(editorProvider.notifier).selectLayer(null);
-                  },
-                  child: Scrollbar(
-                    controller: _vScroll,
-                    thumbVisibility: true,
-                    child: SingleChildScrollView(
-                      controller: _vScroll,
-                      scrollDirection: Axis.vertical,
+                        if (isZoomModifier) {
+                          final delta = -signal.scrollDelta.dy * 0.0015;
+                          final newScale = (scale * (1 + delta))
+                              .clamp(0.2, 5.0)
+                              .toDouble();
+                          ref.read(canvasZoomProvider.notifier).state =
+                              newScale;
+                        }
+                      }
+                    },
+                    // macOS trackpad gestures (two-finger swipe + pinch) send
+                    // PointerPanZoom* events. `scale` controls zoom; `panDelta`
+                    // gives pan so we can scroll the canvas view.
+                    onPointerPanZoomStart: (_) {
+                      _pinchBaseScale = ref.read(canvasZoomProvider);
+                    },
+                    onPointerPanZoomUpdate: (e) {
+                      final base = _pinchBaseScale ?? scale;
+                      if (e.scale != 1.0) {
+                        final v = (base * e.scale).clamp(0.2, 5.0).toDouble();
+                        ref.read(canvasZoomProvider.notifier).state = v;
+                      }
+                      final dx = e.panDelta.dx;
+                      final dy = e.panDelta.dy;
+                      if (dx != 0 && _hScroll.hasClients) {
+                        final pos = _hScroll.position;
+                        final next = (pos.pixels - dx).clamp(
+                          pos.minScrollExtent,
+                          pos.maxScrollExtent,
+                        );
+                        _hScroll.jumpTo(next);
+                      }
+                      if (dy != 0 && _vScroll.hasClients) {
+                        final pos = _vScroll.position;
+                        final next = (pos.pixels - dy).clamp(
+                          pos.minScrollExtent,
+                          pos.maxScrollExtent,
+                        );
+                        _vScroll.jumpTo(next);
+                      }
+                    },
+                    onPointerPanZoomEnd: (_) {
+                      _pinchBaseScale = null;
+                    },
+                    child: GestureDetector(
+                      behavior: HitTestBehavior.translucent,
+                      onTap: () {
+                        _focus.requestFocus();
+                        ref.read(editorProvider.notifier).selectLayer(null);
+                      },
                       child: Scrollbar(
-                        controller: _hScroll,
+                        controller: _vScroll,
                         thumbVisibility: true,
-                        notificationPredicate: (n) => n.depth == 1,
                         child: SingleChildScrollView(
-                          controller: _hScroll,
-                          scrollDirection: Axis.horizontal,
-                          child: Padding(
-                            padding: const EdgeInsets.all(80),
-                            child: Transform.scale(
-                              scale: scale,
-                              alignment: Alignment.topLeft,
-                              child: SizedBox(
-                                key: _canvasKey,
-                                width: scene.canvasWidth,
-                                height: scene.canvasHeight,
-                                child: _buildCanvasBody(state, scene),
+                          controller: _vScroll,
+                          scrollDirection: Axis.vertical,
+                          child: Scrollbar(
+                            controller: _hScroll,
+                            thumbVisibility: true,
+                            notificationPredicate: (n) => n.depth == 1,
+                            child: SingleChildScrollView(
+                              controller: _hScroll,
+                              scrollDirection: Axis.horizontal,
+                              child: Padding(
+                                padding: const EdgeInsets.all(80),
+                                child: Transform.scale(
+                                  scale: scale,
+                                  alignment: Alignment.topLeft,
+                                  child: SizedBox(
+                                    key: _canvasKey,
+                                    width: workspaceSize.width,
+                                    height: workspaceSize.height,
+                                    child: _buildCanvasBody(state, scene),
+                                  ),
+                                ),
                               ),
                             ),
                           ),
@@ -178,39 +191,60 @@ class _EditorCanvasState extends ConsumerState<EditorCanvas> {
                   ),
                 ),
               ),
-            ),
+              Positioned(right: 12, bottom: 12, child: _ZoomControls()),
+            ],
           ),
-          Positioned(
-            right: 12,
-            bottom: 12,
-            child: _ZoomControls(),
-          ),
-        ],
-      ),
-    );
+        );
       },
     );
   }
 
+  Size _workspaceSize(EditorState state, SceneModel scene) {
+    if (state.previewMode) {
+      return Size(scene.canvasWidth, scene.canvasHeight);
+    }
+
+    const margin = 80.0;
+    var width = scene.canvasWidth + margin;
+    var height = scene.canvasHeight + margin;
+    for (final layer in scene.layers) {
+      if (!layer.visible) continue;
+      width = math.max(width, layer.x + layer.width + margin);
+      height = math.max(height, layer.y + layer.height + margin);
+    }
+    return Size(width, height);
+  }
+
   Widget _buildCanvasBody(EditorState state, SceneModel scene) {
     if (state.previewMode) {
-      return Material(
-        elevation: 4,
-        child: SceneRenderer(
-          scene: scene,
-          resolver: SceneAssetResolver(projectRoot: state.projectRoot),
-          interactive: true,
+      return SizedBox(
+        width: scene.canvasWidth,
+        height: scene.canvasHeight,
+        child: Material(
+          elevation: 4,
+          child: SceneRenderer(
+            scene: scene,
+            resolver: SceneAssetResolver(projectRoot: state.projectRoot),
+            interactive: true,
+          ),
         ),
       );
     }
 
-    final showCanvasHandles = state.selectedLayer == null;
-    return Material(
-      elevation: 4,
-      child: Stack(
-        clipBehavior: Clip.none,
-        children: [
-          Positioned.fill(
+    final showCanvasHandles = state.selectedLayerIds.isEmpty;
+    final selectedLayers = state.selectedLayers
+        .where((layer) => layer.visible)
+        .toList();
+    return Stack(
+      clipBehavior: Clip.none,
+      children: [
+        Positioned(
+          left: 0,
+          top: 0,
+          width: scene.canvasWidth,
+          height: scene.canvasHeight,
+          child: Material(
+            elevation: 4,
             child: IgnorePointer(
               child: SceneRenderer(
                 scene: scene,
@@ -219,35 +253,23 @@ class _EditorCanvasState extends ConsumerState<EditorCanvas> {
               ),
             ),
           ),
-          for (final layer in scene.layers)
-            if (layer.visible && !layer.locked)
-              _LayerHitbox(
-                key: ValueKey('hit-${layer.id}'),
-                layer: layer,
-                isSelected: layer.id == state.selectedLayerId,
-                onSelect: () =>
-                    ref.read(editorProvider.notifier).selectLayer(layer.id),
-              ),
-          if (state.selectedLayer != null)
-            ..._buildSelectionHandles(state.selectedLayer!),
-          if (showCanvasHandles)
-            _CanvasResizeHandles(scene: scene),
-        ],
-      ),
+        ),
+        for (final layer in scene.layers)
+          if (layer.visible && !layer.locked)
+            _LayerHitbox(key: ValueKey('hit-${layer.id}'), layer: layer),
+        for (final layer in selectedLayers)
+          _SelectionBorder(
+            key: ValueKey('sel-border-${layer.id}'),
+            layer: layer,
+          ),
+        if (state.selectedLayer != null && state.selectedLayer!.visible)
+          _SelectionHandlesLayer(
+            key: ValueKey('sel-handles-${state.selectedLayer!.id}'),
+            layer: state.selectedLayer!,
+          ),
+        if (showCanvasHandles) _CanvasResizeHandles(scene: scene),
+      ],
     );
-  }
-
-  List<Widget> _buildSelectionHandles(LayerModel layer) {
-    return [
-      _SelectionBorder(
-        key: ValueKey('sel-border-${layer.id}'),
-        layer: layer,
-      ),
-      _SelectionHandlesLayer(
-        key: ValueKey('sel-handles-${layer.id}'),
-        layer: layer,
-      ),
-    ];
   }
 
   KeyEventResult _handleKey(KeyEvent event) {
@@ -256,9 +278,10 @@ class _EditorCanvasState extends ConsumerState<EditorCanvas> {
     }
     final state = ref.read(editorProvider);
     final notifier = ref.read(editorProvider.notifier);
-    final selId = state.selectedLayerId;
+    final hasSelection = state.selectedLayerIds.isNotEmpty;
 
-    final meta = HardwareKeyboard.instance.isMetaPressed ||
+    final meta =
+        HardwareKeyboard.instance.isMetaPressed ||
         HardwareKeyboard.instance.isControlPressed;
     if (meta && event.logicalKey == LogicalKeyboardKey.keyZ) {
       if (HardwareKeyboard.instance.isShiftPressed) {
@@ -268,8 +291,8 @@ class _EditorCanvasState extends ConsumerState<EditorCanvas> {
       }
       return KeyEventResult.handled;
     }
-    if (meta && event.logicalKey == LogicalKeyboardKey.keyD && selId != null) {
-      notifier.duplicateLayer(selId);
+    if (meta && event.logicalKey == LogicalKeyboardKey.keyD && hasSelection) {
+      notifier.duplicateSelectedLayers();
       return KeyEventResult.handled;
     }
     if (meta && event.logicalKey == LogicalKeyboardKey.digit0) {
@@ -278,36 +301,38 @@ class _EditorCanvasState extends ConsumerState<EditorCanvas> {
     }
     if (meta && event.logicalKey == LogicalKeyboardKey.equal) {
       final cur = ref.read(canvasZoomProvider);
-      ref.read(canvasZoomProvider.notifier).state =
-          (cur * 1.1).clamp(0.2, 5.0).toDouble();
+      ref.read(canvasZoomProvider.notifier).state = (cur * 1.1)
+          .clamp(0.2, 5.0)
+          .toDouble();
       return KeyEventResult.handled;
     }
     if (meta && event.logicalKey == LogicalKeyboardKey.minus) {
       final cur = ref.read(canvasZoomProvider);
-      ref.read(canvasZoomProvider.notifier).state =
-          (cur * 0.9).clamp(0.2, 5.0).toDouble();
+      ref.read(canvasZoomProvider.notifier).state = (cur * 0.9)
+          .clamp(0.2, 5.0)
+          .toDouble();
       return KeyEventResult.handled;
     }
 
-    if (selId == null) return KeyEventResult.ignored;
+    if (!hasSelection) return KeyEventResult.ignored;
 
     final step = HardwareKeyboard.instance.isShiftPressed ? 10.0 : 1.0;
     switch (event.logicalKey) {
       case LogicalKeyboardKey.delete:
       case LogicalKeyboardKey.backspace:
-        notifier.deleteLayer(selId);
+        notifier.deleteSelectedLayers();
         return KeyEventResult.handled;
       case LogicalKeyboardKey.arrowLeft:
-        notifier.updateLayer(selId, (l) => l.copyWith(x: l.x - step));
+        notifier.moveSelectedLayers(-step, 0);
         return KeyEventResult.handled;
       case LogicalKeyboardKey.arrowRight:
-        notifier.updateLayer(selId, (l) => l.copyWith(x: l.x + step));
+        notifier.moveSelectedLayers(step, 0);
         return KeyEventResult.handled;
       case LogicalKeyboardKey.arrowUp:
-        notifier.updateLayer(selId, (l) => l.copyWith(y: l.y - step));
+        notifier.moveSelectedLayers(0, -step);
         return KeyEventResult.handled;
       case LogicalKeyboardKey.arrowDown:
-        notifier.updateLayer(selId, (l) => l.copyWith(y: l.y + step));
+        notifier.moveSelectedLayers(0, step);
         return KeyEventResult.handled;
     }
     return KeyEventResult.ignored;
@@ -374,23 +399,16 @@ class _ZoomControls extends ConsumerWidget {
 // ---------------- Layer hitbox (drag to move / tap to select) ----------------
 
 class _LayerHitbox extends ConsumerStatefulWidget {
-  const _LayerHitbox({
-    super.key,
-    required this.layer,
-    required this.isSelected,
-    required this.onSelect,
-  });
+  const _LayerHitbox({super.key, required this.layer});
 
   final LayerModel layer;
-  final bool isSelected;
-  final VoidCallback onSelect;
 
   @override
   ConsumerState<_LayerHitbox> createState() => _LayerHitboxState();
 }
 
 class _LayerHitboxState extends ConsumerState<_LayerHitbox> {
-  Offset? _startPos;
+  Map<String, ({double x, double y})>? _startPositions;
   Offset _totalDelta = Offset.zero;
   Offset? _lastPointerGlobal;
 
@@ -409,31 +427,57 @@ class _LayerHitboxState extends ConsumerState<_LayerHitbox> {
           cursor: SystemMouseCursors.move,
           child: GestureDetector(
             behavior: HitTestBehavior.opaque,
-            onTapDown: (_) => widget.onSelect(),
+            onTap: _selectForTap,
             onPanStart: (d) {
-              widget.onSelect();
-              ref.read(editorProvider.notifier).beginLiveEdit();
-              _startPos = Offset(l.x, l.y);
+              final notifier = ref.read(editorProvider.notifier);
+              var state = ref.read(editorProvider);
+              if (!state.isLayerSelected(l.id)) {
+                if (HardwareKeyboard.instance.isShiftPressed) {
+                  notifier.toggleLayerSelection(l.id);
+                } else {
+                  notifier.selectLayer(l.id);
+                }
+                state = ref.read(editorProvider);
+              }
+
+              final selected = state.selectedLayerIds.toSet();
+              final moving = state.scene.layers.where(
+                (layer) =>
+                    selected.contains(layer.id) &&
+                    layer.visible &&
+                    !layer.locked,
+              );
+              _startPositions = {
+                for (final layer in moving) layer.id: (x: layer.x, y: layer.y),
+              };
               _totalDelta = Offset.zero;
               _lastPointerGlobal = d.globalPosition;
+              notifier.beginLiveEdit();
             },
             onPanUpdate: (d) {
-              if (_startPos == null || _lastPointerGlobal == null) return;
+              if (_startPositions == null || _lastPointerGlobal == null) {
+                return;
+              }
               // Use raw global pointer delta to avoid Transform.rotate
               // distorting the delta when dragging near canvas edges.
               final globalDelta = d.globalPosition - _lastPointerGlobal!;
               _lastPointerGlobal = d.globalPosition;
               _totalDelta += globalDelta / scale;
-              ref.read(editorProvider.notifier).liveUpdateLayer(
-                    l.id,
-                    (layer) => layer.copyWith(
-                      x: _startPos!.dx + _totalDelta.dx,
-                      y: _startPos!.dy + _totalDelta.dy,
-                    ),
+              ref
+                  .read(editorProvider.notifier)
+                  .liveMoveLayers(
+                    _startPositions!,
+                    _totalDelta.dx,
+                    _totalDelta.dy,
                   );
             },
             onPanEnd: (_) {
-              _startPos = null;
+              _startPositions = null;
+              _totalDelta = Offset.zero;
+              _lastPointerGlobal = null;
+            },
+            onPanCancel: () {
+              _startPositions = null;
               _totalDelta = Offset.zero;
               _lastPointerGlobal = null;
             },
@@ -445,6 +489,15 @@ class _LayerHitboxState extends ConsumerState<_LayerHitbox> {
         ),
       ),
     );
+  }
+
+  void _selectForTap() {
+    final notifier = ref.read(editorProvider.notifier);
+    if (HardwareKeyboard.instance.isShiftPressed) {
+      notifier.toggleLayerSelection(widget.layer.id);
+    } else {
+      notifier.selectLayer(widget.layer.id);
+    }
   }
 }
 
@@ -466,10 +519,7 @@ class _SelectionBorder extends StatelessWidget {
           angle: layer.rotation,
           child: DecoratedBox(
             decoration: BoxDecoration(
-              border: Border.all(
-                color: const Color(0xFF3E8CFF),
-                width: 1.5,
-              ),
+              border: Border.all(color: const Color(0xFF3E8CFF), width: 1.5),
             ),
           ),
         ),
@@ -755,7 +805,9 @@ class _SelectionHandlesLayerState
     if (newW < minSize) newW = minSize;
     if (newH < minSize) newH = minSize;
 
-    ref.read(editorProvider.notifier).liveUpdateLayer(
+    ref
+        .read(editorProvider.notifier)
+        .liveUpdateLayer(
           start.id,
           (layer) => layer.copyWith(
             x: start.x + worldShift.dx,
@@ -777,7 +829,9 @@ class _SelectionHandlesLayerState
       currentPointer.dx - r.center.dx,
     );
     final delta = currentAngle - startAngle;
-    ref.read(editorProvider.notifier).liveUpdateLayer(
+    ref
+        .read(editorProvider.notifier)
+        .liveUpdateLayer(
           r.startLayer.id,
           (layer) => layer.copyWith(rotation: r.startLayer.rotation + delta),
         );
@@ -815,10 +869,10 @@ class _ResizeSession {
   final Offset delta;
 
   _ResizeSession copyWith({Offset? delta}) => _ResizeSession(
-        startLayer: startLayer,
-        spec: spec,
-        delta: delta ?? this.delta,
-      );
+    startLayer: startLayer,
+    spec: spec,
+    delta: delta ?? this.delta,
+  );
 }
 
 class _RotateSession {
@@ -834,11 +888,11 @@ class _RotateSession {
   final Offset delta;
 
   _RotateSession copyWith({Offset? delta}) => _RotateSession(
-        startLayer: startLayer,
-        center: center,
-        handleStart: handleStart,
-        delta: delta ?? this.delta,
-      );
+    startLayer: startLayer,
+    center: center,
+    handleStart: handleStart,
+    delta: delta ?? this.delta,
+  );
 }
 
 // ---------------- Canvas resize handles ----------------
@@ -904,8 +958,11 @@ class _CanvasResizeHandlesState extends ConsumerState<_CanvasResizeHandles> {
               ),
               child: icon == null
                   ? null
-                  : Icon(icon,
-                      size: knob * 0.7, color: const Color(0xFF7A7A7A)),
+                  : Icon(
+                      icon,
+                      size: knob * 0.7,
+                      color: const Color(0xFF7A7A7A),
+                    ),
             ),
           ),
         ),

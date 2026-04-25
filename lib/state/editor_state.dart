@@ -11,17 +11,20 @@ const _uuid = Uuid();
 
 /// Holds the editor session: current scene, selection, preview mode, history.
 class EditorState {
-  const EditorState({
+  EditorState({
     required this.scene,
-    this.selectedLayerId,
+    String? selectedLayerId,
+    List<String> selectedLayerIds = const [],
     this.previewMode = false,
     this.projectRoot,
     this.sceneFilePath,
     this.dirty = false,
-  });
+  }) : selectedLayerIds = List.unmodifiable(
+         selectedLayerIds.isNotEmpty ? selectedLayerIds : [?selectedLayerId],
+       );
 
   final SceneModel scene;
-  final String? selectedLayerId;
+  final List<String> selectedLayerIds;
   final bool previewMode;
 
   /// Absolute filesystem path of the Flutter project we write assets into.
@@ -33,12 +36,23 @@ class EditorState {
   /// Whether there are unsaved changes to the scene.
   final bool dirty;
 
+  String? get selectedLayerId =>
+      selectedLayerIds.isEmpty ? null : selectedLayerIds.last;
+
   LayerModel? get selectedLayer =>
       selectedLayerId == null ? null : scene.layerById(selectedLayerId!);
+
+  List<LayerModel> get selectedLayers {
+    final ids = selectedLayerIds.toSet();
+    return scene.layers.where((l) => ids.contains(l.id)).toList();
+  }
+
+  bool isLayerSelected(String id) => selectedLayerIds.contains(id);
 
   EditorState copyWith({
     SceneModel? scene,
     String? selectedLayerId,
+    List<String>? selectedLayerIds,
     bool clearSelection = false,
     bool? previewMode,
     String? projectRoot,
@@ -46,10 +60,16 @@ class EditorState {
     bool clearSceneFilePath = false,
     bool? dirty,
   }) {
+    final nextScene = scene ?? this.scene;
+    final nextSelection = clearSelection
+        ? const <String>[]
+        : selectedLayerIds ??
+              (selectedLayerId == null
+                  ? this.selectedLayerIds
+                  : <String>[selectedLayerId]);
     return EditorState(
-      scene: scene ?? this.scene,
-      selectedLayerId:
-          clearSelection ? null : (selectedLayerId ?? this.selectedLayerId),
+      scene: nextScene,
+      selectedLayerIds: _validSelection(nextScene, nextSelection),
       previewMode: previewMode ?? this.previewMode,
       projectRoot: projectRoot ?? this.projectRoot,
       sceneFilePath: clearSceneFilePath
@@ -57,6 +77,11 @@ class EditorState {
           : (sceneFilePath ?? this.sceneFilePath),
       dirty: dirty ?? this.dirty,
     );
+  }
+
+  static List<String> _validSelection(SceneModel scene, Iterable<String> ids) {
+    final layerIds = scene.layers.map((l) => l.id).toSet();
+    return ids.where(layerIds.contains).toList(growable: false);
   }
 }
 
@@ -108,10 +133,7 @@ class EditorNotifier extends StateNotifier<EditorState> {
   }
 
   void markSaved({String? filePath}) {
-    state = state.copyWith(
-      sceneFilePath: filePath,
-      dirty: false,
-    );
+    state = state.copyWith(sceneFilePath: filePath, dirty: false);
   }
 
   // ---- Scene-level edits ----
@@ -162,6 +184,25 @@ class EditorNotifier extends StateNotifier<EditorState> {
     state = id == null
         ? state.copyWith(clearSelection: true)
         : state.copyWith(selectedLayerId: id);
+  }
+
+  void toggleLayerSelection(String id) {
+    final ids = [...state.selectedLayerIds];
+    if (ids.contains(id)) {
+      ids.remove(id);
+    } else {
+      ids.add(id);
+    }
+    state = ids.isEmpty
+        ? state.copyWith(clearSelection: true)
+        : state.copyWith(selectedLayerIds: ids);
+  }
+
+  void selectLayers(Iterable<String> ids) {
+    final next = ids.toList(growable: false);
+    state = next.isEmpty
+        ? state.copyWith(clearSelection: true)
+        : state.copyWith(selectedLayerIds: next);
   }
 
   // ---- Layer CRUD ----
@@ -249,8 +290,11 @@ class EditorNotifier extends StateNotifier<EditorState> {
     );
   }
 
-  void updateLayer(String id, LayerModel Function(LayerModel) update,
-      {bool pushHistory = true}) {
+  void updateLayer(
+    String id,
+    LayerModel Function(LayerModel) update, {
+    bool pushHistory = true,
+  }) {
     final idx = state.scene.layers.indexWhere((l) => l.id == id);
     if (idx < 0) return;
     if (pushHistory) _pushHistory();
@@ -265,6 +309,37 @@ class EditorNotifier extends StateNotifier<EditorState> {
   /// Live update (no history push) — used during drag so we don't flood undo.
   void liveUpdateLayer(String id, LayerModel Function(LayerModel) update) {
     updateLayer(id, update, pushHistory: false);
+  }
+
+  void moveSelectedLayers(double dx, double dy) {
+    if (state.selectedLayerIds.isEmpty) return;
+    _pushHistory();
+    final selected = state.selectedLayerIds.toSet();
+    final next = state.scene.layers.map((l) {
+      if (!selected.contains(l.id) || l.locked) return l;
+      return l.copyWith(x: l.x + dx, y: l.y + dy);
+    }).toList();
+    state = state.copyWith(
+      scene: state.scene.copyWith(layers: next),
+      dirty: true,
+    );
+  }
+
+  void liveMoveLayers(
+    Map<String, ({double x, double y})> startPositions,
+    double dx,
+    double dy,
+  ) {
+    if (startPositions.isEmpty) return;
+    final next = state.scene.layers.map((l) {
+      final start = startPositions[l.id];
+      if (start == null || l.locked) return l;
+      return l.copyWith(x: start.x + dx, y: start.y + dy);
+    }).toList();
+    state = state.copyWith(
+      scene: state.scene.copyWith(layers: next),
+      dirty: true,
+    );
   }
 
   /// Commit a drag — snapshots current state so a single undo reverts it.
@@ -282,33 +357,63 @@ class EditorNotifier extends StateNotifier<EditorState> {
   }
 
   void deleteLayer(String id) {
+    deleteLayers([id]);
+  }
+
+  void deleteSelectedLayers() {
+    deleteLayers(state.selectedLayerIds);
+  }
+
+  void deleteLayers(Iterable<String> ids) {
+    final toDelete = ids.toSet();
+    if (toDelete.isEmpty) return;
     _pushHistory();
-    final layers = state.scene.layers.where((l) => l.id != id).toList();
+    final layers = state.scene.layers
+        .where((l) => !toDelete.contains(l.id))
+        .toList();
     // Remove triggers pointing to the deleted layer.
-    final triggers =
-        state.scene.triggers.where((t) => t.targetLayerId != id).toList();
+    final triggers = state.scene.triggers
+        .where((t) => !toDelete.contains(t.targetLayerId))
+        .toList();
     state = state.copyWith(
       scene: state.scene.copyWith(layers: layers, triggers: triggers),
-      clearSelection: state.selectedLayerId == id,
+      selectedLayerIds: state.selectedLayerIds
+          .where((id) => !toDelete.contains(id))
+          .toList(),
       dirty: true,
     );
   }
 
   void duplicateLayer(String id) {
-    final src = state.scene.layerById(id);
-    if (src == null) return;
+    duplicateLayers([id]);
+  }
+
+  void duplicateSelectedLayers() {
+    duplicateLayers(state.selectedLayerIds);
+  }
+
+  void duplicateLayers(Iterable<String> ids) {
+    final toDuplicate = ids.toSet();
+    if (toDuplicate.isEmpty) return;
+    final sources = state.scene.layers
+        .where((l) => toDuplicate.contains(l.id))
+        .toList();
+    if (sources.isEmpty) return;
     _pushHistory();
-    final clone = src.copyWith(
-      id: _uuid.v4(),
-      name: '${src.name} copy',
-      x: src.x + 16,
-      y: src.y + 16,
-    );
+    final cloneIds = <String>[];
+    final clones = sources.map((src) {
+      final id = _uuid.v4();
+      cloneIds.add(id);
+      return src.copyWith(
+        id: id,
+        name: '${src.name} copy',
+        x: src.x + 16,
+        y: src.y + 16,
+      );
+    }).toList();
     state = state.copyWith(
-      scene: state.scene.copyWith(
-        layers: [...state.scene.layers, clone],
-      ),
-      selectedLayerId: clone.id,
+      scene: state.scene.copyWith(layers: [...state.scene.layers, ...clones]),
+      selectedLayerIds: cloneIds,
       dirty: true,
     );
   }
@@ -373,8 +478,11 @@ class EditorNotifier extends StateNotifier<EditorState> {
   }
 
   void updateAnimation(
-      String layerId, String trackId, AnimationTrack Function(AnimationTrack) u,
-      {bool pushHistory = true}) {
+    String layerId,
+    String trackId,
+    AnimationTrack Function(AnimationTrack) u, {
+    bool pushHistory = true,
+  }) {
     updateLayer(layerId, (l) {
       final next = l.animations.map((a) {
         if (a.id != trackId) return a;
@@ -393,9 +501,7 @@ class EditorNotifier extends StateNotifier<EditorState> {
     final triggers = state.scene.triggers
         .where((t) => !(t.targetLayerId == layerId && t.animationId == trackId))
         .toList();
-    state = state.copyWith(
-      scene: state.scene.copyWith(triggers: triggers),
-    );
+    state = state.copyWith(scene: state.scene.copyWith(triggers: triggers));
   }
 
   // ---- Triggers ----
@@ -414,9 +520,7 @@ class EditorNotifier extends StateNotifier<EditorState> {
     );
     _pushHistory();
     state = state.copyWith(
-      scene: state.scene.copyWith(
-        triggers: [...state.scene.triggers, trig],
-      ),
+      scene: state.scene.copyWith(triggers: [...state.scene.triggers, trig]),
       dirty: true,
     );
     return trig;
@@ -445,8 +549,9 @@ class EditorNotifier extends StateNotifier<EditorState> {
 
   // ---- Assets ----
   void registerAsset(AssetEntry entry) {
-    final existing = state.scene.assets.entries
-        .indexWhere((e) => e.assetPath == entry.assetPath);
+    final existing = state.scene.assets.entries.indexWhere(
+      (e) => e.assetPath == entry.assetPath,
+    );
     final list = [...state.scene.assets.entries];
     if (existing >= 0) {
       list[existing] = entry;
@@ -484,7 +589,8 @@ class EditorNotifier extends StateNotifier<EditorState> {
   }
 }
 
-final editorProvider =
-    StateNotifierProvider<EditorNotifier, EditorState>((ref) {
+final editorProvider = StateNotifierProvider<EditorNotifier, EditorState>((
+  ref,
+) {
   return EditorNotifier();
 });

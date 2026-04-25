@@ -87,6 +87,18 @@ flutter:
               ),
             ],
           ),
+          LayerModel(
+            id: 'L2',
+            name: 'Hero image',
+            type: LayerType.image,
+            assetPath: 'assets/generated/images/bg.png',
+            x: 40,
+            y: 60,
+            width: 140,
+            height: 90,
+            frameFit: LayerFrameFit.cover,
+            frameAlignment: LayerFrameAlignment.bottomRight,
+          ),
         ],
         triggers: [
           TriggerModel(
@@ -130,6 +142,14 @@ flutter:
       expect(src, contains('SceneScaleMode'));
       expect(src, contains('LayoutBuilder'));
       expect(src, contains('FittedBox'));
+      expect(
+        src,
+        contains(
+          "Image.asset('assets/studyo_collection/untitled_scene/bg.png'",
+        ),
+      );
+      expect(src, contains('fit: BoxFit.cover'));
+      expect(src, contains('alignment: Alignment.bottomRight'));
 
       // Controller file.
       final ctrlFile = File(

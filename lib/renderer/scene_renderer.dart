@@ -30,14 +30,32 @@ class SceneAssetResolver {
     return AssetImage(assetPath);
   }
 
-  Widget svg(String assetPath, {double? width, double? height}) {
+  Widget svg(
+    String assetPath, {
+    double? width,
+    double? height,
+    BoxFit fit = BoxFit.contain,
+    AlignmentGeometry alignment = Alignment.center,
+  }) {
     if (projectRoot != null) {
       final f = File(p.join(projectRoot!, assetPath));
       if (f.existsSync()) {
-        return SvgPicture.file(f, width: width, height: height);
+        return SvgPicture.file(
+          f,
+          width: width,
+          height: height,
+          fit: fit,
+          alignment: alignment,
+        );
       }
     }
-    return SvgPicture.asset(assetPath, width: width, height: height);
+    return SvgPicture.asset(
+      assetPath,
+      width: width,
+      height: height,
+      fit: fit,
+      alignment: alignment,
+    );
   }
 }
 
@@ -126,8 +144,9 @@ class _SceneRendererState extends State<SceneRenderer>
         needed.add(_key(layer.id, a.id));
       }
     }
-    final toRemove =
-        _controllers.keys.where((k) => !needed.contains(k)).toList();
+    final toRemove = _controllers.keys
+        .where((k) => !needed.contains(k))
+        .toList();
     for (final k in toRemove) {
       _controllers.remove(k)?.dispose();
     }
@@ -179,11 +198,8 @@ class _SceneRendererState extends State<SceneRenderer>
     final layer = widget.scene.layerById(trig.targetLayerId);
     final track = layer?.animations.firstWhere(
       (a) => a.id == trig.animationId,
-      orElse: () => const AnimationTrack(
-        id: '',
-        name: '',
-        preset: AnimationPreset.none,
-      ),
+      orElse: () =>
+          const AnimationTrack(id: '', name: '', preset: AnimationPreset.none),
     );
     if (trig.action == TriggerAction.stopAnimation) {
       ctrl.stop();
@@ -228,8 +244,8 @@ class _SceneRendererState extends State<SceneRenderer>
               if (layer.visible) _buildLayer(layer),
             if (widget.highlightLayerId != null)
               _HighlightBox(
-                  layer:
-                      scene.layerById(widget.highlightLayerId!) ?? _emptyLayer),
+                layer: scene.layerById(widget.highlightLayerId!) ?? _emptyLayer,
+              ),
           ],
         ),
       ),
@@ -250,8 +266,8 @@ class _SceneRendererState extends State<SceneRenderer>
         .whereType<AnimationController>()
         .toList();
 
-    final hasPerPart = layer.type == LayerType.svg &&
-        layer.animations.any((a) => a.isPerPart);
+    final hasPerPart =
+        layer.type == LayerType.svg && layer.animations.any((a) => a.isPerPart);
 
     Widget core;
     if (hasPerPart) {
@@ -279,6 +295,8 @@ class _SceneRendererState extends State<SceneRenderer>
             assetPath: layer.assetPath ?? '',
             width: layer.width,
             height: layer.height,
+            fit: layer.frameFit,
+            alignment: layer.frameAlignment,
             overrides: overrides,
             projectRoot: widget.resolver.projectRoot,
             fallback: () => _LayerChild(
@@ -336,15 +354,13 @@ class _SceneRendererState extends State<SceneRenderer>
       top: layer.y,
       width: layer.width,
       height: layer.height,
-      child: Transform.rotate(
-        angle: layer.rotation,
-        child: animated,
-      ),
+      child: Transform.rotate(angle: layer.rotation, child: animated),
     );
 
     if (widget.interactive && !layer.locked) {
-      final hasTapTrigger = widget.scene.triggers.any((t) =>
-          t.event == TriggerEvent.onTap && t.targetLayerId == layer.id);
+      final hasTapTrigger = widget.scene.triggers.any(
+        (t) => t.event == TriggerEvent.onTap && t.targetLayerId == layer.id,
+      );
       positioned = Positioned(
         left: layer.x,
         top: layer.y,
@@ -372,10 +388,7 @@ class _SceneRendererState extends State<SceneRenderer>
                 }
               }
             },
-            child: Transform.rotate(
-              angle: layer.rotation,
-              child: animated,
-            ),
+            child: Transform.rotate(angle: layer.rotation, child: animated),
           ),
         ),
       );
@@ -388,7 +401,8 @@ class _SceneRendererState extends State<SceneRenderer>
     final transforms = <String>[];
     if (s.translate != Offset.zero) {
       transforms.add(
-          'translate(${s.translate.dx.toStringAsFixed(3)} ${s.translate.dy.toStringAsFixed(3)})');
+        'translate(${s.translate.dx.toStringAsFixed(3)} ${s.translate.dy.toStringAsFixed(3)})',
+      );
     }
     if (s.rotation != 0) {
       final deg = (s.rotation * 180 / 3.141592653589793).toStringAsFixed(3);
@@ -468,25 +482,27 @@ class _LayerChild extends StatelessWidget {
         if (layer.assetPath == null) {
           return _missingBox('No image');
         }
-        return Image(
-          image: resolver.image(layer.assetPath!),
-          fit: BoxFit.contain,
-          errorBuilder: (_, _, _) => _missingBox('Image load error'),
+        return ClipRect(
+          child: Image(
+            image: resolver.image(layer.assetPath!),
+            width: layer.width,
+            height: layer.height,
+            fit: _boxFitFor(layer.frameFit),
+            alignment: _alignmentFor(layer.frameAlignment),
+            errorBuilder: (_, _, _) => _missingBox('Image load error'),
+          ),
         );
       case LayerType.svg:
         if (layer.assetPath == null) {
           return _missingBox('No SVG');
         }
-        return FittedBox(
-          fit: BoxFit.contain,
-          child: SizedBox(
+        return ClipRect(
+          child: resolver.svg(
+            layer.assetPath!,
             width: layer.width,
             height: layer.height,
-            child: resolver.svg(
-              layer.assetPath!,
-              width: layer.width,
-              height: layer.height,
-            ),
+            fit: _boxFitFor(layer.frameFit),
+            alignment: _alignmentFor(layer.frameAlignment),
           ),
         );
     }
@@ -512,6 +528,42 @@ class _LayerChild extends StatelessWidget {
   }
 }
 
+BoxFit _boxFitFor(LayerFrameFit fit) {
+  switch (fit) {
+    case LayerFrameFit.contain:
+      return BoxFit.contain;
+    case LayerFrameFit.cover:
+      return BoxFit.cover;
+    case LayerFrameFit.fill:
+      return BoxFit.fill;
+    case LayerFrameFit.none:
+      return BoxFit.none;
+  }
+}
+
+Alignment _alignmentFor(LayerFrameAlignment alignment) {
+  switch (alignment) {
+    case LayerFrameAlignment.topLeft:
+      return Alignment.topLeft;
+    case LayerFrameAlignment.topCenter:
+      return Alignment.topCenter;
+    case LayerFrameAlignment.topRight:
+      return Alignment.topRight;
+    case LayerFrameAlignment.centerLeft:
+      return Alignment.centerLeft;
+    case LayerFrameAlignment.center:
+      return Alignment.center;
+    case LayerFrameAlignment.centerRight:
+      return Alignment.centerRight;
+    case LayerFrameAlignment.bottomLeft:
+      return Alignment.bottomLeft;
+    case LayerFrameAlignment.bottomCenter:
+      return Alignment.bottomCenter;
+    case LayerFrameAlignment.bottomRight:
+      return Alignment.bottomRight;
+  }
+}
+
 /// Renders an SVG layer with per-part overrides (transform + fill). The
 /// source is loaded/cached via [SvgSourceCache]. While loading, the layer
 /// is shown through [fallback] so the user still sees something.
@@ -520,6 +572,8 @@ class _PerPartSvg extends StatefulWidget {
     required this.assetPath,
     required this.width,
     required this.height,
+    required this.fit,
+    required this.alignment,
     required this.overrides,
     required this.projectRoot,
     required this.fallback,
@@ -528,6 +582,8 @@ class _PerPartSvg extends StatefulWidget {
   final String assetPath;
   final double width;
   final double height;
+  final LayerFrameFit fit;
+  final LayerFrameAlignment alignment;
   final Map<String, SvgPartOverride> overrides;
   final String? projectRoot;
   final Widget Function() fallback;
@@ -556,8 +612,10 @@ class _PerPartSvgState extends State<_PerPartSvg> {
   }
 
   Future<void> _load() async {
-    final idx = await SvgSourceCache.instance
-        .load(widget.assetPath, projectRoot: widget.projectRoot);
+    final idx = await SvgSourceCache.instance.load(
+      widget.assetPath,
+      projectRoot: widget.projectRoot,
+    );
     if (!mounted) return;
     setState(() => _index = idx);
   }
@@ -568,16 +626,13 @@ class _PerPartSvgState extends State<_PerPartSvg> {
     if (idx == null) return widget.fallback();
     try {
       final rewritten = idx.applyOverrides(widget.overrides);
-      return FittedBox(
-        fit: BoxFit.contain,
-        child: SizedBox(
+      return ClipRect(
+        child: SvgPicture.string(
+          rewritten,
           width: widget.width,
           height: widget.height,
-          child: SvgPicture.string(
-            rewritten,
-            width: widget.width,
-            height: widget.height,
-          ),
+          fit: _boxFitFor(widget.fit),
+          alignment: _alignmentFor(widget.alignment),
         ),
       );
     } catch (_) {

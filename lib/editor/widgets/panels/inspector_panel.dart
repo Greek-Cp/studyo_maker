@@ -16,8 +16,7 @@ import '../dialogs/svg_parts_dialog.dart';
 /// section headers / hint strings render correctly in both the default
 /// light theme and the Carbon dark theme.
 class _InspectorPalette {
-  _InspectorPalette(BuildContext context)
-      : _cs = Theme.of(context).colorScheme;
+  _InspectorPalette(BuildContext context) : _cs = Theme.of(context).colorScheme;
   final ColorScheme _cs;
 
   Color get labelMuted => _cs.onSurface.withValues(alpha: 0.72);
@@ -165,6 +164,10 @@ class _LayerInspector extends ConsumerWidget {
           max: 1,
           onChanged: (v) => patch((l) => l.copyWith(opacity: v)),
         ),
+        if (layer.type == LayerType.image || layer.type == LayerType.svg) ...[
+          const _SectionTitle('Frame Layout'),
+          _FrameLayoutEditor(layer: layer),
+        ],
         if (layer.type == LayerType.rectangle ||
             layer.type == LayerType.text) ...[
           const _SectionTitle('Appearance'),
@@ -200,7 +203,9 @@ class _LayerInspector extends ConsumerWidget {
                   style: SegmentedButton.styleFrom(
                     textStyle: const TextStyle(fontSize: 11),
                     padding: const EdgeInsets.symmetric(
-                        horizontal: 8, vertical: 4),
+                      horizontal: 8,
+                      vertical: 4,
+                    ),
                   ),
                   segments: const [
                     ButtonSegment(
@@ -242,6 +247,65 @@ class _LayerInspector extends ConsumerWidget {
         _AnimationsEditor(layer: layer),
         const _SectionTitle('Triggers'),
         _TriggersEditor(layer: layer),
+      ],
+    );
+  }
+}
+
+class _FrameLayoutEditor extends ConsumerWidget {
+  const _FrameLayoutEditor({required this.layer});
+  final LayerModel layer;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final notifier = ref.read(editorProvider.notifier);
+    final textStyle = TextStyle(
+      fontSize: 12,
+      color: Theme.of(context).colorScheme.onSurface,
+    );
+
+    return Column(
+      children: [
+        Padding(
+          padding: const EdgeInsets.symmetric(vertical: 4),
+          child: DropdownButtonFormField<LayerFrameFit>(
+            isDense: true,
+            decoration: _denseDecoration('Fit'),
+            initialValue: layer.frameFit,
+            style: textStyle,
+            items: [
+              for (final fit in LayerFrameFit.values)
+                DropdownMenuItem(value: fit, child: Text(fit.label)),
+            ],
+            onChanged: (fit) {
+              if (fit == null) return;
+              notifier.updateLayer(layer.id, (l) => l.copyWith(frameFit: fit));
+            },
+          ),
+        ),
+        Padding(
+          padding: const EdgeInsets.symmetric(vertical: 4),
+          child: DropdownButtonFormField<LayerFrameAlignment>(
+            isDense: true,
+            decoration: _denseDecoration('Alignment'),
+            initialValue: layer.frameAlignment,
+            style: textStyle,
+            items: [
+              for (final alignment in LayerFrameAlignment.values)
+                DropdownMenuItem(
+                  value: alignment,
+                  child: Text(alignment.label),
+                ),
+            ],
+            onChanged: (alignment) {
+              if (alignment == null) return;
+              notifier.updateLayer(
+                layer.id,
+                (l) => l.copyWith(frameAlignment: alignment),
+              );
+            },
+          ),
+        ),
       ],
     );
   }
@@ -313,10 +377,12 @@ class _SvgPartsEditorState extends ConsumerState<_SvgPartsEditor> {
         } else if (total == 0) {
           summary = 'No "id" elements found in this SVG.';
         } else if (perPart.isEmpty) {
-          summary = '$total part${total == 1 ? '' : 's'} available · '
+          summary =
+              '$total part${total == 1 ? '' : 's'} available · '
               'none animated yet.';
         } else {
-          summary = '$total part${total == 1 ? '' : 's'} available · '
+          summary =
+              '$total part${total == 1 ? '' : 's'} available · '
               '${byId.length} animated (${perPart.length} anim)';
         }
 
@@ -400,13 +466,19 @@ class _SvgAnimatedPartRow extends ConsumerWidget {
         children: [
           Row(
             children: [
-              Icon(Icons.polyline_outlined, size: 14, color: palette.labelMuted),
+              Icon(
+                Icons.polyline_outlined,
+                size: 14,
+                color: palette.labelMuted,
+              ),
               const SizedBox(width: 6),
               Expanded(
                 child: Text(
                   name,
                   style: const TextStyle(
-                      fontSize: 12, fontWeight: FontWeight.w600),
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                  ),
                   overflow: TextOverflow.ellipsis,
                 ),
               ),
@@ -463,8 +535,7 @@ class _AnimationsEditor extends ConsumerWidget {
                 PopupMenuItem(value: p, child: Text(p.label)),
           ],
           child: Container(
-            padding:
-                const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
             decoration: BoxDecoration(
               border: Border.all(color: palette.border),
               borderRadius: BorderRadius.circular(4),
@@ -525,7 +596,9 @@ class _AnimationRow extends ConsumerWidget {
                         child: Text(
                           'Targets part: ${track.targetSvgElementId}',
                           style: TextStyle(
-                              fontSize: 10, color: palette.labelFaint),
+                            fontSize: 10,
+                            color: palette.labelFaint,
+                          ),
                         ),
                       ),
                   ],
@@ -535,10 +608,8 @@ class _AnimationRow extends ConsumerWidget {
                 tooltip: 'Delete',
                 iconSize: 16,
                 padding: EdgeInsets.zero,
-                constraints:
-                    const BoxConstraints(maxWidth: 24, maxHeight: 24),
-                onPressed: () =>
-                    notifier.deleteAnimation(layerId, track.id),
+                constraints: const BoxConstraints(maxWidth: 24, maxHeight: 24),
+                onPressed: () => notifier.deleteAnimation(layerId, track.id),
                 icon: const Icon(Icons.delete_outline),
               ),
             ],
@@ -549,7 +620,10 @@ class _AnimationRow extends ConsumerWidget {
               isDense: true,
               decoration: _denseDecoration('Preset'),
               initialValue: track.preset,
-              style: TextStyle(fontSize: 12, color: Theme.of(context).colorScheme.onSurface),
+              style: TextStyle(
+                fontSize: 12,
+                color: Theme.of(context).colorScheme.onSurface,
+              ),
               items: [
                 for (final p in AnimationPreset.values)
                   if (p != AnimationPreset.none)
@@ -692,8 +766,9 @@ class _TriggersEditor extends ConsumerWidget {
     final state = ref.watch(editorProvider);
     final notifier = ref.read(editorProvider.notifier);
     final palette = _InspectorPalette(context);
-    final triggers =
-        state.scene.triggers.where((t) => t.targetLayerId == layer.id).toList();
+    final triggers = state.scene.triggers
+        .where((t) => t.targetLayerId == layer.id)
+        .toList();
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -769,8 +844,7 @@ class _TriggerRow extends ConsumerWidget {
               IconButton(
                 iconSize: 16,
                 padding: EdgeInsets.zero,
-                constraints:
-                    const BoxConstraints(maxWidth: 28, maxHeight: 28),
+                constraints: const BoxConstraints(maxWidth: 28, maxHeight: 28),
                 style: IconButton.styleFrom(
                   backgroundColor: cs.errorContainer.withValues(alpha: 0.3),
                   shape: RoundedRectangleBorder(
@@ -806,7 +880,9 @@ class _TriggerRow extends ConsumerWidget {
               label: 'Signal name',
               value: t.signalName ?? '',
               onChanged: (v) => notifier.updateTrigger(
-                  t.id, (x) => x.copyWith(signalName: v)),
+                t.id,
+                (x) => x.copyWith(signalName: v),
+              ),
             ),
           ],
         ],
@@ -862,11 +938,17 @@ InputDecoration _denseDecoration(String label, {Color? borderColor}) {
     contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
     border: OutlineInputBorder(
       borderRadius: BorderRadius.circular(6),
-      borderSide: BorderSide(color: borderColor ?? Colors.grey.shade600, width: 0.8),
+      borderSide: BorderSide(
+        color: borderColor ?? Colors.grey.shade600,
+        width: 0.8,
+      ),
     ),
     enabledBorder: OutlineInputBorder(
       borderRadius: BorderRadius.circular(6),
-      borderSide: BorderSide(color: borderColor ?? Colors.grey.shade600, width: 0.8),
+      borderSide: BorderSide(
+        color: borderColor ?? Colors.grey.shade600,
+        width: 0.8,
+      ),
     ),
     focusedBorder: OutlineInputBorder(
       borderRadius: BorderRadius.circular(6),
@@ -921,7 +1003,10 @@ class _TextFieldState extends State<_TextField> {
       child: TextField(
         controller: _c,
         decoration: _denseDecoration(widget.label),
-        style: TextStyle(fontSize: 12, color: Theme.of(context).colorScheme.onSurface),
+        style: TextStyle(
+          fontSize: 12,
+          color: Theme.of(context).colorScheme.onSurface,
+        ),
         onChanged: widget.onChanged,
       ),
     );
@@ -980,12 +1065,18 @@ class _NumberFieldState extends State<_NumberField> {
         controller: _c,
         focusNode: _focus,
         decoration: _denseDecoration(widget.label),
-        style: TextStyle(fontSize: 12, color: Theme.of(context).colorScheme.onSurface),
+        style: TextStyle(
+          fontSize: 12,
+          color: Theme.of(context).colorScheme.onSurface,
+        ),
         keyboardType: const TextInputType.numberWithOptions(
-            signed: true, decimal: true),
+          signed: true,
+          decimal: true,
+        ),
         inputFormatters: [
           FilteringTextInputFormatter.allow(RegExp(r'[0-9.\-]')),
         ],
+        onChanged: _commit,
         onSubmitted: _commit,
         onEditingComplete: () => _commit(_c.text),
       ),

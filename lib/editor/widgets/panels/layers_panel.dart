@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:path/path.dart' as p;
@@ -47,10 +48,7 @@ class LayersPanel extends ConsumerWidget {
                 value: LayerType.rectangle,
                 child: Text('Rectangle'),
               ),
-              PopupMenuItem(
-                value: LayerType.text,
-                child: Text('Text'),
-              ),
+              PopupMenuItem(value: LayerType.text, child: Text('Text')),
             ],
           ),
         ),
@@ -92,7 +90,7 @@ class LayersPanel extends ConsumerWidget {
                   },
                   itemBuilder: (context, i) {
                     final layer = layers[i];
-                    final isSelected = layer.id == state.selectedLayerId;
+                    final isSelected = state.isLayerSelected(layer.id);
                     return _LayerTile(
                       key: ValueKey(layer.id),
                       index: i,
@@ -106,22 +104,25 @@ class LayersPanel extends ConsumerWidget {
     );
   }
 
-  Widget _sectionHeader(BuildContext context,
-      {required String title, Widget? trailing}) {
+  Widget _sectionHeader(
+    BuildContext context, {
+    required String title,
+    Widget? trailing,
+  }) {
     return Container(
       padding: const EdgeInsets.fromLTRB(12, 10, 4, 10),
       decoration: BoxDecoration(
         border: Border(
-          bottom:
-              BorderSide(color: Theme.of(context).dividerColor.withValues(alpha: 0.5)),
+          bottom: BorderSide(
+            color: Theme.of(context).dividerColor.withValues(alpha: 0.5),
+          ),
         ),
       ),
       child: Row(
         children: [
           Text(
             title,
-            style:
-                const TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+            style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
           ),
           const Spacer(),
           ?trailing,
@@ -159,7 +160,13 @@ class _LayerTile extends ConsumerWidget {
     return Container(
       color: bg,
       child: InkWell(
-        onTap: () => notifier.selectLayer(layer.id),
+        onTap: () {
+          if (HardwareKeyboard.instance.isShiftPressed) {
+            notifier.toggleLayerSelection(layer.id);
+          } else {
+            notifier.selectLayer(layer.id);
+          }
+        },
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
           child: Row(
@@ -228,15 +235,9 @@ class _LayerTile extends ConsumerWidget {
                   }
                 },
                 itemBuilder: (_) => const [
-                  PopupMenuItem(
-                    value: 'duplicate',
-                    child: Text('Duplicate'),
-                  ),
+                  PopupMenuItem(value: 'duplicate', child: Text('Duplicate')),
                   PopupMenuItem(value: 'up', child: Text('Bring forward')),
-                  PopupMenuItem(
-                    value: 'down',
-                    child: Text('Send backward'),
-                  ),
+                  PopupMenuItem(value: 'down', child: Text('Send backward')),
                   PopupMenuDivider(),
                   PopupMenuItem(value: 'delete', child: Text('Delete')),
                 ],
@@ -279,7 +280,11 @@ IconData _iconFor(LayerType type) {
 }
 
 Widget _layerThumb(
-    LayerModel layer, String? projectRoot, Color fallbackColor, ColorScheme cs) {
+  LayerModel layer,
+  String? projectRoot,
+  Color fallbackColor,
+  ColorScheme cs,
+) {
   // For image / SVG layers with an asset path, show a tiny preview.
   if (layer.assetPath != null && projectRoot != null) {
     final absPath = p.join(projectRoot, layer.assetPath!);

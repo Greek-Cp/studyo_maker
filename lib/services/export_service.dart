@@ -535,16 +535,61 @@ class ExportService {
       case LayerType.image:
         if (layer.assetPath == null) return 'const SizedBox.shrink()';
         final resolvedPath = assetMapping[layer.assetPath] ?? layer.assetPath!;
-        return "Image.asset('$resolvedPath', fit: BoxFit.contain)";
+        return 'ClipRect(\n'
+            "$indent  child: Image.asset('$resolvedPath',\n"
+            '$indent    fit: ${_boxFitExpr(layer.frameFit)},\n'
+            '$indent    alignment: ${_alignmentExpr(layer.frameAlignment)},\n'
+            '$indent  ),\n'
+            '$indent)';
       case LayerType.svg:
         if (layer.assetPath == null) return 'const SizedBox.shrink()';
         final resolvedPath = assetMapping[layer.assetPath] ?? layer.assetPath!;
         final w = layer.width;
         final h = layer.height;
-        return "SvgPicture.asset('$resolvedPath',\n"
-            '$indent  width: $w,\n'
-            '$indent  height: $h,\n'
+        return 'ClipRect(\n'
+            "$indent  child: SvgPicture.asset('$resolvedPath',\n"
+            '$indent    width: $w,\n'
+            '$indent    height: $h,\n'
+            '$indent    fit: ${_boxFitExpr(layer.frameFit)},\n'
+            '$indent    alignment: ${_alignmentExpr(layer.frameAlignment)},\n'
+            '$indent  ),\n'
             '$indent)';
+    }
+  }
+
+  String _boxFitExpr(LayerFrameFit fit) {
+    switch (fit) {
+      case LayerFrameFit.contain:
+        return 'BoxFit.contain';
+      case LayerFrameFit.cover:
+        return 'BoxFit.cover';
+      case LayerFrameFit.fill:
+        return 'BoxFit.fill';
+      case LayerFrameFit.none:
+        return 'BoxFit.none';
+    }
+  }
+
+  String _alignmentExpr(LayerFrameAlignment alignment) {
+    switch (alignment) {
+      case LayerFrameAlignment.topLeft:
+        return 'Alignment.topLeft';
+      case LayerFrameAlignment.topCenter:
+        return 'Alignment.topCenter';
+      case LayerFrameAlignment.topRight:
+        return 'Alignment.topRight';
+      case LayerFrameAlignment.centerLeft:
+        return 'Alignment.centerLeft';
+      case LayerFrameAlignment.center:
+        return 'Alignment.center';
+      case LayerFrameAlignment.centerRight:
+        return 'Alignment.centerRight';
+      case LayerFrameAlignment.bottomLeft:
+        return 'Alignment.bottomLeft';
+      case LayerFrameAlignment.bottomCenter:
+        return 'Alignment.bottomCenter';
+      case LayerFrameAlignment.bottomRight:
+        return 'Alignment.bottomRight';
     }
   }
 
