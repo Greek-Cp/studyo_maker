@@ -2,6 +2,7 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../../../models/layer_model.dart';
 import '../../../state/editor_state.dart';
 import 'artboard_controller.dart';
 import 'canvas_interaction_controller.dart';
@@ -49,6 +50,7 @@ class _CanvasGestureLayerState extends State<CanvasGestureLayer> {
   int? _activePointer;
   Offset? _lastPanScreen;
   Map<String, ({double x, double y})>? _startPositions;
+  Map<String, LayerModel>? _startLayerSnapshots;
   CanvasObjectModel? _startObject;
   CanvasArtboardModel? _startArtboard;
   double? _panZoomBaseZoom;
@@ -269,6 +271,7 @@ class _CanvasGestureLayerState extends State<CanvasGestureLayer> {
     final layer = widget.editorState.scene.layerById(hit.objectId!);
     if (layer == null || layer.locked || !layer.visible) return;
     _startObject = CanvasObjectModel.fromLayer(layer);
+    _startLayerSnapshots = {layer.id: layer};
     widget.interaction.begin(
       TransformSession(
         mode: CanvasInteractionMode.resizingObject,
@@ -284,6 +287,7 @@ class _CanvasGestureLayerState extends State<CanvasGestureLayer> {
     final layer = widget.editorState.scene.layerById(hit.objectId!);
     if (layer == null || layer.locked || !layer.visible) return;
     _startObject = CanvasObjectModel.fromLayer(layer);
+    _startLayerSnapshots = {layer.id: layer};
     widget.interaction.begin(
       TransformSession(
         mode: CanvasInteractionMode.rotatingObject,
@@ -337,7 +341,9 @@ class _CanvasGestureLayerState extends State<CanvasGestureLayer> {
     _startPositions = {
       for (final layer in movingLayers) layer.id: (x: layer.x, y: layer.y),
     };
+    _startLayerSnapshots = {for (final layer in movingLayers) layer.id: layer};
     if (_startPositions!.isEmpty) {
+      _startLayerSnapshots = null;
       widget.interaction.end();
       return;
     }
@@ -374,13 +380,28 @@ class _CanvasGestureLayerState extends State<CanvasGestureLayer> {
   }
 
   void _resetInteraction() {
+    final session = widget.interaction.session;
+    final snapshots = _startLayerSnapshots;
+    if (session != null &&
+        session.historyOpened &&
+        snapshots != null &&
+        _isObjectTransform(session.mode)) {
+      widget.notifier.commitCanvasAutoKeyframes(snapshots);
+    }
     _activePointer = null;
     _lastPanScreen = null;
     _startPositions = null;
+    _startLayerSnapshots = null;
     _startObject = null;
     _startArtboard = null;
     widget.interaction.end();
     _setCursor(SystemMouseCursors.basic);
+  }
+
+  bool _isObjectTransform(CanvasInteractionMode mode) {
+    return mode == CanvasInteractionMode.draggingObject ||
+        mode == CanvasInteractionMode.resizingObject ||
+        mode == CanvasInteractionMode.rotatingObject;
   }
 
   void _updateCursorForHit(CanvasHitResult hit) {

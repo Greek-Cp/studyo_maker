@@ -384,13 +384,24 @@ class ExportService {
       // Skip hidden layers entirely.
       return b.toString();
     }
+    if (layer.animations.any((a) => a.isPerPart)) {
+      b.writeln(
+        '$indent// NOTE: SVG part animation tracks are editor-preview only in this exporter version.',
+      );
+    }
     b.writeln('${indent}Positioned(');
     b.writeln('$indent  left: ${layer.x},');
     b.writeln('$indent  top: ${layer.y},');
     b.writeln('$indent  width: ${layer.width},');
     b.writeln('$indent  height: ${layer.height},');
-    b.writeln('$indent  child: Transform.rotate(');
-    b.writeln('$indent    angle: ${layer.rotation},');
+    final anchorX = layer.anchorX ?? layer.width / 2;
+    final anchorY = layer.anchorY ?? layer.height / 2;
+    b.writeln('$indent  child: Transform(');
+    b.writeln('$indent    transform: Matrix4.identity()');
+    b.writeln('$indent      ..translate($anchorX, $anchorY)');
+    b.writeln('$indent      ..rotateZ(${layer.rotation})');
+    b.writeln('$indent      ..scale(${layer.scaleX}, ${layer.scaleY})');
+    b.writeln('$indent      ..translate(${-anchorX}, ${-anchorY}),');
 
     // Build inner content: Opacity → (animated transform) → asset widget.
     final coreIndent = '$indent      ';
@@ -473,8 +484,12 @@ class ExportService {
       b.writeln('$indent  top: ${layer.y},');
       b.writeln('$indent  width: ${layer.width},');
       b.writeln('$indent  height: ${layer.height},');
-      b.writeln('$indent  child: Transform.rotate(');
-      b.writeln('$indent    angle: ${layer.rotation},');
+      b.writeln('$indent  child: Transform(');
+      b.writeln('$indent    transform: Matrix4.identity()');
+      b.writeln('$indent      ..translate($anchorX, $anchorY)');
+      b.writeln('$indent      ..rotateZ(${layer.rotation})');
+      b.writeln('$indent      ..scale(${layer.scaleX}, ${layer.scaleY})');
+      b.writeln('$indent      ..translate(${-anchorX}, ${-anchorY}),');
       b.writeln('$indent    child: GestureDetector(');
       b.writeln('$indent      behavior: HitTestBehavior.opaque,');
       b.writeln('$indent      onTap: () {');

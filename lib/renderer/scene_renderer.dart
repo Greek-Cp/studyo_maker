@@ -8,8 +8,10 @@ import 'package:path/path.dart' as p;
 import '../models/animation_model.dart';
 import '../models/layer_model.dart';
 import '../models/scene_model.dart';
+import '../models/timeline_engine.dart';
 import '../models/trigger_model.dart';
 import 'animation_playback.dart';
+import 'svg_bounds.dart';
 import 'svg_parts.dart';
 import 'svg_source_cache.dart';
 
@@ -71,8 +73,14 @@ class SceneRenderer extends StatefulWidget {
     this.interactive = false,
     this.externalSignals = const {},
     this.highlightLayerId,
+    this.highlightSvgPartLayerId,
+    this.highlightSvgPartId,
+    this.hoveredSvgPartLayerId,
+    this.hoveredSvgPartId,
     this.onLayerTap,
+    this.previewTimeMs,
     this.playAllAutoPlay = true,
+    this.playAllTracks = false,
   });
 
   final SceneModel scene;
@@ -81,8 +89,14 @@ class SceneRenderer extends StatefulWidget {
   final bool interactive;
   final Set<String> externalSignals;
   final String? highlightLayerId;
+  final String? highlightSvgPartLayerId;
+  final String? highlightSvgPartId;
+  final String? hoveredSvgPartLayerId;
+  final String? hoveredSvgPartId;
   final void Function(LayerModel layer)? onLayerTap;
+  final int? previewTimeMs;
   final bool playAllAutoPlay;
+  final bool playAllTracks;
 
   @override
   State<SceneRenderer> createState() => _SceneRendererState();
@@ -91,6 +105,7 @@ class SceneRenderer extends StatefulWidget {
 class _SceneRendererState extends State<SceneRenderer>
     with TickerProviderStateMixin {
   final Map<String, AnimationController> _controllers = {};
+  final Map<String, SvgBoundsIndex> _svgBounds = {};
   final List<Timer> _autoPlayTimers = [];
   Set<String> _lastSignals = const {};
 
@@ -106,7 +121,8 @@ class _SceneRendererState extends State<SceneRenderer>
     super.didUpdateWidget(oldWidget);
     final sceneChanged = oldWidget.scene != widget.scene;
     final playbackModeChanged =
-        oldWidget.playAllAutoPlay != widget.playAllAutoPlay;
+        oldWidget.playAllAutoPlay != widget.playAllAutoPlay ||
+        oldWidget.playAllTracks != widget.playAllTracks;
     if (sceneChanged) {
       _syncControllers();
     }
@@ -135,6 +151,7 @@ class _SceneRendererState extends State<SceneRenderer>
       c.dispose();
     }
     _controllers.clear();
+    _svgBounds.clear();
     super.dispose();
   }
 
@@ -189,7 +206,7 @@ class _SceneRendererState extends State<SceneRenderer>
   void _scheduleAutoPlayTracks() {
     for (final layer in widget.scene.layers) {
       for (final track in layer.animations) {
-        if (!track.autoPlay) continue;
+        if (!widget.playAllTracks && !track.autoPlay) continue;
         final ctrl = _controllers[_key(layer.id, track.id)];
         if (ctrl == null) continue;
 
@@ -258,16 +275,91 @@ class _SceneRendererState extends State<SceneRenderer>
     for (final track in _layerLevelTracks(layer)) {
       final ctrl = _controllers[_key(layer.id, track.id)];
       if (ctrl == null) continue;
+      final progress = _trackProgress(layer, track);
+      if (track.isPropertyTrack) {
+        style = style.merge(_layerPropertyStyle(layer, track, progress));
+        continue;
+      }
       // Always apply presets that change opacity at t=0 (e.g. fadeIn),
       // even when the controller hasn't started yet.
-      if (!ctrl.isAnimating &&
+      if (!_isScrubbing &&
+          !ctrl.isAnimating &&
           ctrl.value == 0 &&
           !_affectsInitialOpacity(track.preset)) {
         continue;
       }
-      style = style.merge(playbackFor(track, ctrl.value));
+      style = style.merge(playbackFor(track, progress));
     }
     return style;
+  }
+
+  bool get _isScrubbing => widget.previewTimeMs != null;
+
+  double _trackProgress(LayerModel layer, AnimationTrack track) {
+    final ctrl = _controllers[_key(layer.id, track.id)];
+    if (!_isScrubbing) return ctrl?.value ?? 0;
+    final duration = track.durationMs <= 0 ? 1 : track.durationMs;
+    final elapsed = (widget.previewTimeMs! - track.startTimeMs).toDouble();
+    if (track.loop && elapsed >= 0) {
+      return ((elapsed % duration) / duration).clamp(0.0, 1.0).toDouble();
+    }
+    return (elapsed / duration).clamp(0.0, 1.0).toDouble();
+  }
+
+  PlaybackStyle _layerPropertyStyle(
+    LayerModel layer,
+    AnimationTrack track,
+    double progress,
+  ) {
+    final property = track.property;
+    if (property == null || track.keyframes.isEmpty) {
+      return const PlaybackStyle();
+    }
+    final timeMs = progress * track.durationMs;
+    final value = interpolateKeyframeValue(track.keyframes, timeMs);
+    final pivot = track.pivotX == null || track.pivotY == null
+        ? null
+        : Offset(track.pivotX!, track.pivotY!);
+
+    switch (property) {
+      case SvgPartAnimationProperty.position:
+        return PlaybackStyle(
+          translate: Offset(value.x - layer.x, (value.y ?? layer.y) - layer.y),
+          pivot: pivot,
+        );
+      case SvgPartAnimationProperty.scale:
+        final baseX = layer.scaleX == 0 ? 1.0 : layer.scaleX;
+        final baseY = layer.scaleY == 0 ? 1.0 : layer.scaleY;
+        return PlaybackStyle(
+          scaleX: value.x / baseX,
+          scaleY: (value.y ?? value.x) / baseY,
+          pivot: pivot,
+        );
+      case SvgPartAnimationProperty.rotation:
+        return PlaybackStyle(
+          rotation: value.x * 3.141592653589793 / 180 - layer.rotation,
+          pivot: pivot,
+        );
+      case SvgPartAnimationProperty.opacity:
+        final base = layer.opacity == 0 ? 1.0 : layer.opacity;
+        return PlaybackStyle(opacityMultiplier: value.x / base, pivot: pivot);
+      case SvgPartAnimationProperty.anchor:
+        return PlaybackStyle(pivot: Offset(value.x, value.y ?? 0));
+      case SvgPartAnimationProperty.translateX:
+        return PlaybackStyle(translate: Offset(value.x, 0), pivot: pivot);
+      case SvgPartAnimationProperty.translateY:
+        return PlaybackStyle(translate: Offset(0, value.x), pivot: pivot);
+      case SvgPartAnimationProperty.scaleX:
+        return PlaybackStyle(
+          scaleX: value.x / (layer.scaleX == 0 ? 1.0 : layer.scaleX),
+          pivot: pivot,
+        );
+      case SvgPartAnimationProperty.scaleY:
+        return PlaybackStyle(
+          scaleY: value.x / (layer.scaleY == 0 ? 1.0 : layer.scaleY),
+          pivot: pivot,
+        );
+    }
   }
 
   @override
@@ -282,10 +374,32 @@ class _SceneRendererState extends State<SceneRenderer>
           clipBehavior: Clip.hardEdge,
           children: [
             for (final layer in scene.layers)
-              if (layer.visible) _buildLayer(layer),
+              if (layer.visible && _isLayerActiveAtFrame(layer))
+                _buildLayer(layer),
             if (widget.highlightLayerId != null)
               _HighlightBox(
                 layer: scene.layerById(widget.highlightLayerId!) ?? _emptyLayer,
+              ),
+            if (widget.hoveredSvgPartLayerId != null &&
+                widget.hoveredSvgPartId != null)
+              _SvgPartHighlightBox(
+                layer:
+                    scene.layerById(widget.hoveredSvgPartLayerId!) ??
+                    _emptyLayer,
+                partId: widget.hoveredSvgPartId!,
+                resolver: widget.resolver,
+                color: const Color(0xFFFFC300),
+                soft: true,
+              ),
+            if (widget.highlightSvgPartLayerId != null &&
+                widget.highlightSvgPartId != null)
+              _SvgPartHighlightBox(
+                layer:
+                    scene.layerById(widget.highlightSvgPartLayerId!) ??
+                    _emptyLayer,
+                partId: widget.highlightSvgPartId!,
+                resolver: widget.resolver,
+                color: const Color(0xFF3E8CFF),
               ),
           ],
         ),
@@ -300,6 +414,16 @@ class _SceneRendererState extends State<SceneRenderer>
     width: 0,
     height: 0,
   );
+
+  int? get _previewFrame => widget.previewTimeMs == null
+      ? null
+      : TimelineEngine.msToFrame(widget.previewTimeMs!, widget.scene.fps);
+
+  bool _isLayerActiveAtFrame(LayerModel layer) {
+    final frame = _previewFrame;
+    if (frame == null) return true;
+    return frame >= layer.startFrame && frame <= layer.endFrame;
+  }
 
   Widget _buildLayer(LayerModel layer) {
     final controllers = layer.animations
@@ -321,20 +445,49 @@ class _SceneRendererState extends State<SceneRenderer>
               .toList(),
         ),
         builder: (_, _) {
+          final bounds = _boundsForLayer(layer);
           final overrides = <String, SvgPartOverride>{};
+          final propertyStyles = <String, SvgPartPlaybackStyle>{};
+          final fallbackPivots = <String, Offset>{};
           for (final t in perParts) {
             final ctrl = _controllers[_key(layer.id, t.id)];
             if (ctrl == null) continue;
-            if (!ctrl.isAnimating &&
+            final progress = _trackProgress(layer, t);
+            if (!_isScrubbing &&
+                !t.isPropertyTrack &&
+                !ctrl.isAnimating &&
                 ctrl.value == 0 &&
                 !_affectsInitialOpacity(t.preset)) {
               continue;
             }
-            final style = playbackFor(t, ctrl.value);
-            final ov = _overrideFrom(style);
-            if (ov.isEmpty) continue;
             final id = t.targetSvgElementId!;
+            final fallbackPivot =
+                bounds?.bounds[id]?.center ??
+                Offset(layer.width / 2, layer.height / 2);
+            fallbackPivots[id] = fallbackPivot;
+            if (t.isPropertyTrack) {
+              final next = svgPartPlaybackFor(
+                t,
+                progress,
+                fallbackPivot: fallbackPivot,
+              );
+              propertyStyles[id] =
+                  (propertyStyles[id] ?? const SvgPartPlaybackStyle()).merge(
+                    next,
+                  );
+              continue;
+            }
+            final ov = _overrideFrom(playbackFor(t, progress));
+            if (ov.isEmpty) continue;
             overrides[id] = _merge(overrides[id], ov);
+          }
+          for (final entry in propertyStyles.entries) {
+            final pivot =
+                fallbackPivots[entry.key] ??
+                Offset(layer.width / 2, layer.height / 2);
+            final ov = _overrideFromPart(entry.value, pivot);
+            if (ov.isEmpty) continue;
+            overrides[entry.key] = _merge(overrides[entry.key], ov);
           }
           return _PerPartSvg(
             assetPath: layer.assetPath ?? '',
@@ -399,7 +552,7 @@ class _SceneRendererState extends State<SceneRenderer>
       top: layer.y,
       width: layer.width,
       height: layer.height,
-      child: Transform.rotate(angle: layer.rotation, child: animated),
+      child: Transform(transform: _baseLayerMatrix(layer), child: animated),
     );
 
     if (widget.interactive && !layer.locked) {
@@ -433,13 +586,44 @@ class _SceneRendererState extends State<SceneRenderer>
                 }
               }
             },
-            child: Transform.rotate(angle: layer.rotation, child: animated),
+            child: Transform(
+              transform: _baseLayerMatrix(layer),
+              child: animated,
+            ),
           ),
         ),
       );
     }
 
     return positioned;
+  }
+
+  Matrix4 _baseLayerMatrix(LayerModel layer) {
+    final pivot = Offset(
+      layer.anchorX ?? layer.width / 2,
+      layer.anchorY ?? layer.height / 2,
+    );
+    return Matrix4.identity()
+      ..translateByDouble(pivot.dx, pivot.dy, 0, 1)
+      ..rotateZ(layer.rotation)
+      ..scaleByDouble(layer.scaleX, layer.scaleY, 1, 1)
+      ..translateByDouble(-pivot.dx, -pivot.dy, 0, 1);
+  }
+
+  SvgBoundsIndex? _boundsForLayer(LayerModel layer) {
+    final assetPath = layer.assetPath;
+    if (assetPath == null) return null;
+    final key = '${widget.resolver.projectRoot ?? ''}|$assetPath';
+    final cached = _svgBounds[key];
+    if (cached != null) return cached;
+    final index = SvgSourceCache.instance.peek(
+      assetPath,
+      projectRoot: widget.resolver.projectRoot,
+    );
+    if (index == null) return null;
+    final bounds = SvgBoundsIndex.fromSource(index.source);
+    _svgBounds[key] = bounds;
+    return bounds;
   }
 
   SvgPartOverride _overrideFrom(PlaybackStyle s) {
@@ -460,6 +644,16 @@ class _SceneRendererState extends State<SceneRenderer>
       transform: transforms.isEmpty ? null : transforms.join(' '),
       fill: s.colorOverride,
       opacity: s.opacityMultiplier < 1 ? s.opacityMultiplier : null,
+    );
+  }
+
+  SvgPartOverride _overrideFromPart(
+    SvgPartPlaybackStyle s,
+    Offset fallbackPivot,
+  ) {
+    return SvgPartOverride(
+      transform: s.toTransformString(fallbackPivot: fallbackPivot),
+      opacity: s.opacity,
     );
   }
 
@@ -709,5 +903,136 @@ class _HighlightBox extends StatelessWidget {
         ),
       ),
     );
+  }
+}
+
+class _SvgPartHighlightBox extends StatefulWidget {
+  const _SvgPartHighlightBox({
+    required this.layer,
+    required this.partId,
+    required this.resolver,
+    required this.color,
+    this.soft = false,
+  });
+
+  final LayerModel layer;
+  final String partId;
+  final SceneAssetResolver resolver;
+  final Color color;
+  final bool soft;
+
+  @override
+  State<_SvgPartHighlightBox> createState() => _SvgPartHighlightBoxState();
+}
+
+class _SvgPartHighlightBoxState extends State<_SvgPartHighlightBox> {
+  SvgBoundsIndex? _bounds;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  @override
+  void didUpdateWidget(covariant _SvgPartHighlightBox oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.layer.assetPath != widget.layer.assetPath ||
+        oldWidget.resolver.projectRoot != widget.resolver.projectRoot) {
+      _bounds = null;
+      _load();
+    }
+  }
+
+  Future<void> _load() async {
+    final path = widget.layer.assetPath;
+    if (path == null || widget.layer.id.isEmpty) return;
+    final index = await SvgSourceCache.instance.load(
+      path,
+      projectRoot: widget.resolver.projectRoot,
+    );
+    if (!mounted || index == null) return;
+    setState(() {
+      _bounds = SvgBoundsIndex.fromSource(index.source);
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final layer = widget.layer;
+    if (layer.id.isEmpty || !layer.visible || layer.type != LayerType.svg) {
+      return const SizedBox.shrink();
+    }
+    final bounds = _bounds;
+    final partBounds = bounds?.bounds[widget.partId];
+    if (bounds == null || partBounds == null) {
+      return const SizedBox.shrink();
+    }
+    final localRect = _mapSvgRectToLayer(partBounds, bounds.viewBox, layer);
+    if (localRect.isEmpty) return const SizedBox.shrink();
+
+    return Positioned(
+      left: layer.x,
+      top: layer.y,
+      width: layer.width,
+      height: layer.height,
+      child: IgnorePointer(
+        child: Transform.rotate(
+          angle: layer.rotation,
+          child: Stack(
+            clipBehavior: Clip.none,
+            children: [
+              Positioned.fromRect(
+                rect: localRect.inflate(2),
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    color: widget.color.withValues(
+                      alpha: widget.soft ? 0.08 : 0.14,
+                    ),
+                    border: Border.all(
+                      color: widget.color,
+                      width: widget.soft ? 1.5 : 2,
+                    ),
+                    borderRadius: BorderRadius.circular(3),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Rect _mapSvgRectToLayer(Rect part, Rect viewBox, LayerModel layer) {
+    final sourceSize = viewBox.size;
+    final output = Offset.zero & Size(layer.width, layer.height);
+    final fit = applyBoxFit(
+      _boxFitFor(layer.frameFit),
+      sourceSize,
+      output.size,
+    );
+    final alignment = _alignmentFor(layer.frameAlignment);
+    final sourceRect = alignment.inscribe(fit.source, Offset.zero & sourceSize);
+    final destRect = alignment.inscribe(fit.destination, output);
+    if (sourceRect.width == 0 || sourceRect.height == 0) return Rect.zero;
+
+    final left =
+        destRect.left +
+        ((part.left - viewBox.left - sourceRect.left) / sourceRect.width) *
+            destRect.width;
+    final top =
+        destRect.top +
+        ((part.top - viewBox.top - sourceRect.top) / sourceRect.height) *
+            destRect.height;
+    final right =
+        destRect.left +
+        ((part.right - viewBox.left - sourceRect.left) / sourceRect.width) *
+            destRect.width;
+    final bottom =
+        destRect.top +
+        ((part.bottom - viewBox.top - sourceRect.top) / sourceRect.height) *
+            destRect.height;
+    return Rect.fromLTRB(left, top, right, bottom);
   }
 }

@@ -270,7 +270,13 @@ class _SceneContent extends StatelessWidget {
               resolver: SceneAssetResolver(
                 projectRoot: editorState.projectRoot,
               ),
+              highlightSvgPartLayerId: editorState.highlightedSvgLayerId,
+              highlightSvgPartId: editorState.highlightedSvgPartId,
+              hoveredSvgPartLayerId: editorState.hoveredSvgLayerId,
+              hoveredSvgPartId: editorState.hoveredSvgPartId,
+              previewTimeMs: editorState.playheadMs,
               playAllAutoPlay: editorState.previewMode,
+              playAllTracks: editorState.previewMode,
             ),
           ),
         ),

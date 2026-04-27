@@ -43,7 +43,17 @@ class _SvgPartsDialogState extends ConsumerState<SvgPartsDialog> {
   @override
   void initState() {
     super.initState();
+    final state = ref.read(editorProvider);
+    if (state.highlightedSvgLayerId == widget.layer.id) {
+      _selectedId = state.highlightedSvgPartId;
+    }
     _load();
+  }
+
+  @override
+  void dispose() {
+    ref.read(editorProvider.notifier).clearSvgPartHover();
+    super.dispose();
   }
 
   Future<void> _load() async {
@@ -145,7 +155,7 @@ class _SvgPartsDialogState extends ConsumerState<SvgPartsDialog> {
             onPickPoint: (local) {
               final hit = _pick(local, bounds);
               if (hit != null) {
-                setState(() => _selectedId = hit);
+                _select(hit);
               }
             },
           ),
@@ -157,8 +167,8 @@ class _SvgPartsDialogState extends ConsumerState<SvgPartsDialog> {
             parts: idx.parts,
             bounds: bounds.bounds,
             selectedId: _selectedId,
-            onHover: (id) => setState(() => _hoverId = id),
-            onSelect: (id) => setState(() => _selectedId = id),
+            onHover: _hover,
+            onSelect: _select,
           ),
         ),
       ],
@@ -172,9 +182,10 @@ class _SvgPartsDialogState extends ConsumerState<SvgPartsDialog> {
         : idx.parts.firstWhere(
             (p) => p.id == _selectedId,
             orElse: () => SvgPartInfo(
-                id: _selectedId!,
-                displayName: _selectedId!,
-                elementType: ''),
+              id: _selectedId!,
+              displayName: _selectedId!,
+              elementType: '',
+            ),
           );
     return Padding(
       padding: const EdgeInsets.fromLTRB(16, 10, 16, 10),
@@ -185,7 +196,7 @@ class _SvgPartsDialogState extends ConsumerState<SvgPartsDialog> {
               selectedPart == null
                   ? 'Click an element in the preview, or pick one from the list.'
                   : 'Selected: ${selectedPart.displayName} · '
-                      '<${selectedPart.elementType}>  (id="${selectedPart.id}")',
+                        '<${selectedPart.elementType}>  (id="${selectedPart.id}")',
               style: TextStyle(
                 fontSize: 12,
                 color: cs.onSurface.withValues(alpha: 0.75),
@@ -199,41 +210,67 @@ class _SvgPartsDialogState extends ConsumerState<SvgPartsDialog> {
             child: const Text('Close'),
           ),
           const SizedBox(width: 8),
-          PopupMenuButton<AnimationPreset>(
+          PopupMenuButton<SvgPartAnimationProperty>(
             enabled: selectedPart != null,
-            tooltip: 'Add animation for the selected part',
-            onSelected: (p) {
+            tooltip: 'Add property animation for the selected part',
+            onSelected: (property) {
               final part = selectedPart!;
-              ref.read(editorProvider.notifier).addAnimation(
-                    widget.layer.id,
-                    p,
-                    targetSvgElementId: part.id,
-                    name: '${part.displayName} · ${p.label}',
+              final pivot = _bounds?.bounds[part.id]?.center;
+              ref
+                  .read(editorProvider.notifier)
+                  .addSvgPartAnimation(
+                    layerId: widget.layer.id,
+                    partId: part.id,
+                    property: property,
+                    name: '${part.displayName} · ${property.label}',
+                    pivotX: pivot?.dx,
+                    pivotY: pivot?.dy,
                   );
               ScaffoldMessenger.of(context).showSnackBar(
                 SnackBar(
                   behavior: SnackBarBehavior.floating,
                   content: Text(
-                      'Added ${p.label} for "${part.displayName}"'),
+                    'Added ${property.label} track for "${part.displayName}"',
+                  ),
                 ),
               );
             },
             itemBuilder: (_) => [
-              for (final p in AnimationPreset.values)
-                if (p != AnimationPreset.none)
-                  PopupMenuItem(value: p, child: Text(p.label)),
+              for (final property in EditorNotifier.editableAnimationProperties)
+                PopupMenuItem(value: property, child: Text(property.label)),
             ],
             child: IgnorePointer(
               child: FilledButton.icon(
                 onPressed: selectedPart == null ? null : () {},
                 icon: const Icon(Icons.animation, size: 16),
-                label: const Text('Add animation'),
+                label: const Text('Add property track'),
               ),
             ),
           ),
         ],
       ),
     );
+  }
+
+  void _select(String id) {
+    setState(() => _selectedId = id);
+    ref
+        .read(editorProvider.notifier)
+        .highlightSvgPart(
+          layerId: widget.layer.id,
+          partId: id,
+          source: SvgPartHighlightSource.svgPicker,
+        );
+  }
+
+  void _hover(String? id) {
+    setState(() => _hoverId = id);
+    final notifier = ref.read(editorProvider.notifier);
+    if (id == null) {
+      notifier.clearSvgPartHover();
+    } else {
+      notifier.hoverSvgPart(layerId: widget.layer.id, partId: id);
+    }
   }
 
   /// Finds the element whose bbox contains [localViewBoxPoint] with the
@@ -432,7 +469,9 @@ class _PartsList extends StatelessWidget {
                   onTap: () => onSelect(part.id),
                   child: Container(
                     padding: const EdgeInsets.symmetric(
-                        horizontal: 12, vertical: 8),
+                      horizontal: 12,
+                      vertical: 8,
+                    ),
                     decoration: BoxDecoration(
                       color: selected
                           ? cs.primary.withValues(alpha: 0.14)
@@ -442,8 +481,7 @@ class _PartsList extends StatelessWidget {
                           color: cs.outlineVariant.withValues(alpha: 0.5),
                         ),
                         left: BorderSide(
-                          color:
-                              selected ? cs.primary : Colors.transparent,
+                          color: selected ? cs.primary : Colors.transparent,
                           width: 3,
                         ),
                       ),
@@ -458,9 +496,7 @@ class _PartsList extends StatelessWidget {
                             decoration: BoxDecoration(
                               color: part.fill,
                               borderRadius: BorderRadius.circular(3),
-                              border: Border.all(
-                                color: cs.outlineVariant,
-                              ),
+                              border: Border.all(color: cs.outlineVariant),
                             ),
                           )
                         else
@@ -478,8 +514,7 @@ class _PartsList extends StatelessWidget {
                                 '<${part.elementType}>  ·  id="${part.id}"',
                                 style: TextStyle(
                                   fontSize: 10,
-                                  color: cs.onSurface
-                                      .withValues(alpha: 0.55),
+                                  color: cs.onSurface.withValues(alpha: 0.55),
                                 ),
                                 overflow: TextOverflow.ellipsis,
                               ),
@@ -488,7 +523,8 @@ class _PartsList extends StatelessWidget {
                         ),
                         if (!hasBounds)
                           Tooltip(
-                            message: 'Geometry unresolved '
+                            message:
+                                'Geometry unresolved '
                                 '(rare tag or missing data); hover highlight '
                                 'unavailable.',
                             child: Icon(

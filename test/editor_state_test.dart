@@ -1,4 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:studyo_maker/models/animation_model.dart';
 import 'package:studyo_maker/models/layer_model.dart';
 import 'package:studyo_maker/models/scene_model.dart';
 import 'package:studyo_maker/state/editor_state.dart';
@@ -201,5 +202,222 @@ void main() {
         expect(notifier.state.scene.layerById('star'), isNotNull);
       },
     );
+
+    test('adds SVG part property animation and central highlight state', () {
+      final notifier = EditorNotifier();
+      notifier.loadScene(
+        const SceneModel(
+          layers: [
+            LayerModel(
+              id: 'cat',
+              name: 'Cat',
+              type: LayerType.svg,
+              assetPath: 'assets/generated/svg/cat.svg',
+            ),
+          ],
+        ),
+      );
+
+      final track = notifier.addSvgPartAnimation(
+        layerId: 'cat',
+        partId: 'tail',
+        property: SvgPartAnimationProperty.rotation,
+        pivotX: 12,
+        pivotY: 24,
+      );
+
+      final stored = notifier.state.scene.layerById('cat')!.animations.single;
+      expect(stored.id, track.id);
+      expect(stored.targetSvgElementId, 'tail');
+      expect(stored.property, SvgPartAnimationProperty.rotation);
+      expect(stored.pivotX, 12);
+      expect(stored.pivotY, 24);
+      expect(stored.keyframes, hasLength(2));
+      expect(stored.autoPlay, isTrue);
+      expect(notifier.state.selectedAnimationId, track.id);
+      expect(notifier.state.highlightedSvgLayerId, 'cat');
+      expect(notifier.state.highlightedSvgPartId, 'tail');
+
+      notifier.selectKeyframe(animationId: track.id, index: 1);
+
+      expect(notifier.state.selectedAnimationId, track.id);
+      expect(notifier.state.selectedKeyframeIndex, 1);
+
+      notifier.updateAnimation(
+        'cat',
+        track.id,
+        (track) => track.copyWith(
+          keyframes: const [AnimationKeyframe(timeMs: 0, value: 0)],
+        ),
+      );
+
+      expect(notifier.state.selectedAnimationId, track.id);
+      expect(notifier.state.selectedKeyframeIndex, isNull);
+
+      notifier.undo();
+
+      expect(
+        notifier.state.scene.layerById('cat')!.animations.single.keyframes,
+        hasLength(2),
+      );
+
+      notifier.undo();
+
+      expect(notifier.state.scene.layerById('cat')!.animations, isEmpty);
+      expect(notifier.state.selectedAnimationId, isNull);
+      expect(notifier.state.highlightedSvgPartId, isNull);
+    });
+
+    test('auto keyframe upserts layer position at the current playhead', () {
+      final notifier = EditorNotifier();
+      notifier.loadScene(
+        const SceneModel(
+          layers: [
+            LayerModel(
+              id: 'rect',
+              name: 'Rect',
+              type: LayerType.rectangle,
+              x: 10,
+              y: 20,
+            ),
+          ],
+        ),
+      );
+
+      notifier.setPlayhead(600);
+      notifier.setAutoKeyframe(true);
+      notifier.setLayerPosition('rect', x: 30, y: 40);
+
+      final layer = notifier.state.scene.layerById('rect')!;
+      final track = layer.animations.single;
+
+      expect(track.property, SvgPartAnimationProperty.position);
+      expect(track.keyframes, hasLength(2));
+      expect(track.keyframes.first.timeMs, 0);
+      expect(track.keyframes.first.value, 10);
+      expect(track.keyframes.first.valueY, 20);
+      expect(track.keyframes.last.timeMs, 600);
+      expect(track.keyframes.last.value, 30);
+      expect(track.keyframes.last.valueY, 40);
+      expect(notifier.state.selectedAnimationId, track.id);
+      expect(notifier.state.selectedKeyframeIndex, 1);
+
+      notifier.undo();
+
+      final restored = notifier.state.scene.layerById('rect')!;
+      expect(restored.x, 10);
+      expect(restored.y, 20);
+      expect(restored.animations, isEmpty);
+    });
+
+    test('current frame drives auto-keyframe timing', () {
+      final notifier = EditorNotifier();
+      notifier.loadScene(
+        const SceneModel(
+          fps: 30,
+          layers: [
+            LayerModel(
+              id: 'rect',
+              name: 'Rect',
+              type: LayerType.rectangle,
+              rotation: 0,
+            ),
+          ],
+        ),
+      );
+
+      notifier.setAutoKeyframe(true);
+      notifier.setCurrentFrame(15);
+      notifier.setLayerRotation('rect', 0.5);
+
+      final track = notifier.state.scene.layerById('rect')!.animations.single;
+      expect(notifier.state.playheadMs, 500);
+      expect(track.property, SvgPartAnimationProperty.rotation);
+      expect(track.keyframes.map((f) => f.timeMs), [0, 500]);
+      expect(track.keyframes.last.value, closeTo(28.6479, 0.001));
+    });
+
+    test('moving keyframe keeps selection on moved keyframe', () {
+      final notifier = EditorNotifier();
+      notifier.loadScene(
+        const SceneModel(
+          fps: 30,
+          layers: [
+            LayerModel(
+              id: 'rect',
+              name: 'Rect',
+              type: LayerType.rectangle,
+              animations: [
+                AnimationTrack(
+                  id: 'position',
+                  name: 'Position',
+                  preset: AnimationPreset.none,
+                  durationMs: 1000,
+                  property: SvgPartAnimationProperty.position,
+                  keyframes: [
+                    AnimationKeyframe(timeMs: 0, value: 0, valueY: 0),
+                    AnimationKeyframe(timeMs: 500, value: 10, valueY: 10),
+                    AnimationKeyframe(timeMs: 1000, value: 20, valueY: 20),
+                  ],
+                ),
+              ],
+            ),
+          ],
+        ),
+      );
+
+      notifier.selectKeyframe(animationId: 'position', index: 1);
+      notifier.moveKeyframe(
+        layerId: 'rect',
+        trackId: 'position',
+        keyframeIndex: 1,
+        globalFrame: 24,
+      );
+
+      final frames = notifier.state.scene
+          .layerById('rect')!
+          .animations
+          .single
+          .keyframes;
+      expect(frames.map((f) => f.timeMs), [0, 800, 1000]);
+      expect(notifier.state.selectedAnimationId, 'position');
+      expect(notifier.state.selectedKeyframeIndex, 1);
+    });
+
+    test('canvas live edit can commit auto keyframes without history spam', () {
+      final notifier = EditorNotifier();
+      notifier.loadScene(
+        const SceneModel(
+          layers: [
+            LayerModel(
+              id: 'rect',
+              name: 'Rect',
+              type: LayerType.rectangle,
+              x: 10,
+              y: 20,
+            ),
+          ],
+        ),
+      );
+
+      notifier.setAutoKeyframe(true);
+      notifier.setPlayhead(300);
+      final before = {'rect': notifier.state.scene.layerById('rect')!};
+
+      notifier.beginLiveEdit();
+      notifier.liveUpdateLayer('rect', (layer) => layer.copyWith(x: 50, y: 70));
+      notifier.commitCanvasAutoKeyframes(before);
+
+      final track = notifier.state.scene.layerById('rect')!.animations.single;
+      expect(track.property, SvgPartAnimationProperty.position);
+      expect(track.keyframes.map((f) => f.timeMs), [0, 300]);
+
+      notifier.undo();
+
+      final restored = notifier.state.scene.layerById('rect')!;
+      expect(restored.x, 10);
+      expect(restored.y, 20);
+      expect(restored.animations, isEmpty);
+    });
   });
 }

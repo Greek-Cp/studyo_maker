@@ -11,6 +11,8 @@ class SceneModel {
     this.canvasWidth = 800,
     this.canvasHeight = 600,
     this.backgroundColor = 0xFFF5F5F5,
+    this.durationSeconds = 5,
+    this.fps = 30,
     this.layers = const [],
     this.triggers = const [],
     this.assets = const AssetManifestModel(),
@@ -29,10 +31,14 @@ class SceneModel {
   final double canvasWidth;
   final double canvasHeight;
   final int backgroundColor;
+  final double durationSeconds;
+  final int fps;
 
   final List<LayerModel> layers;
   final List<TriggerModel> triggers;
   final AssetManifestModel assets;
+
+  int get totalFrames => (durationSeconds * fps).round().clamp(1, 1 << 30);
 
   SceneModel copyWith({
     String? name,
@@ -42,6 +48,8 @@ class SceneModel {
     double? canvasWidth,
     double? canvasHeight,
     int? backgroundColor,
+    double? durationSeconds,
+    int? fps,
     List<LayerModel>? layers,
     List<TriggerModel>? triggers,
     AssetManifestModel? assets,
@@ -54,6 +62,8 @@ class SceneModel {
       canvasWidth: canvasWidth ?? this.canvasWidth,
       canvasHeight: canvasHeight ?? this.canvasHeight,
       backgroundColor: backgroundColor ?? this.backgroundColor,
+      durationSeconds: durationSeconds ?? this.durationSeconds,
+      fps: fps ?? this.fps,
       layers: layers ?? this.layers,
       triggers: triggers ?? this.triggers,
       assets: assets ?? this.assets,
@@ -75,6 +85,8 @@ class SceneModel {
     'canvasWidth': canvasWidth,
     'canvasHeight': canvasHeight,
     'backgroundColor': backgroundColor,
+    'durationSeconds': durationSeconds,
+    'fps': fps,
     'assets': assets.toJson(),
     'layers': layers.map((l) => l.toJson()).toList(),
     'triggers': triggers.map((t) => t.toJson()).toList(),
@@ -89,6 +101,8 @@ class SceneModel {
     canvasWidth: (json['canvasWidth'] as num?)?.toDouble() ?? 800,
     canvasHeight: (json['canvasHeight'] as num?)?.toDouble() ?? 600,
     backgroundColor: (json['backgroundColor'] as num?)?.toInt() ?? 0xFFF5F5F5,
+    durationSeconds: (json['durationSeconds'] as num?)?.toDouble() ?? 5,
+    fps: (json['fps'] as num?)?.toInt() ?? 30,
     assets: json['assets'] == null
         ? const AssetManifestModel()
         : AssetManifestModel.fromJson(json['assets'] as Map<String, dynamic>),

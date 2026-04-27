@@ -143,6 +143,10 @@ class LayerModel {
     this.y = 0,
     this.width = 120,
     this.height = 120,
+    this.scaleX = 1,
+    this.scaleY = 1,
+    this.anchorX,
+    this.anchorY,
     this.rotation = 0,
     this.opacity = 1,
     this.color = 0xFF3F51B5,
@@ -153,6 +157,8 @@ class LayerModel {
     this.frameAlignment = LayerFrameAlignment.center,
     this.visible = true,
     this.locked = false,
+    this.startFrame = 0,
+    this.endFrame = 150,
     this.animations = const [],
     this.svgState,
   });
@@ -165,6 +171,10 @@ class LayerModel {
   final double y;
   final double width;
   final double height;
+  final double scaleX;
+  final double scaleY;
+  final double? anchorX;
+  final double? anchorY;
 
   /// Rotation in radians.
   final double rotation;
@@ -183,6 +193,8 @@ class LayerModel {
 
   final bool visible;
   final bool locked;
+  final int startFrame;
+  final int endFrame;
 
   final List<AnimationTrack> animations;
   final SvgStateConfig? svgState;
@@ -196,6 +208,10 @@ class LayerModel {
     double? y,
     double? width,
     double? height,
+    double? scaleX,
+    double? scaleY,
+    double? anchorX,
+    double? anchorY,
     double? rotation,
     double? opacity,
     int? color,
@@ -206,6 +222,8 @@ class LayerModel {
     LayerFrameAlignment? frameAlignment,
     bool? visible,
     bool? locked,
+    int? startFrame,
+    int? endFrame,
     List<AnimationTrack>? animations,
     SvgStateConfig? svgState,
     bool clearAsset = false,
@@ -220,6 +238,10 @@ class LayerModel {
       y: y ?? this.y,
       width: width ?? this.width,
       height: height ?? this.height,
+      scaleX: scaleX ?? this.scaleX,
+      scaleY: scaleY ?? this.scaleY,
+      anchorX: anchorX ?? this.anchorX,
+      anchorY: anchorY ?? this.anchorY,
       rotation: rotation ?? this.rotation,
       opacity: opacity ?? this.opacity,
       color: color ?? this.color,
@@ -230,6 +252,8 @@ class LayerModel {
       frameAlignment: frameAlignment ?? this.frameAlignment,
       visible: visible ?? this.visible,
       locked: locked ?? this.locked,
+      startFrame: startFrame ?? this.startFrame,
+      endFrame: endFrame ?? this.endFrame,
       animations: animations ?? this.animations,
       svgState: clearSvgState ? null : (svgState ?? this.svgState),
     );
@@ -244,6 +268,10 @@ class LayerModel {
     'y': y,
     'width': width,
     'height': height,
+    'scaleX': scaleX,
+    'scaleY': scaleY,
+    if (anchorX != null) 'anchorX': anchorX,
+    if (anchorY != null) 'anchorY': anchorY,
     'rotation': rotation,
     'opacity': opacity,
     'color': color,
@@ -254,6 +282,8 @@ class LayerModel {
     'frameAlignment': frameAlignment.name,
     'visible': visible,
     'locked': locked,
+    'startFrame': startFrame,
+    'endFrame': endFrame,
     'animations': animations.map((a) => a.toJson()).toList(),
     if (svgState != null) 'svgState': svgState!.toJson(),
   };
@@ -271,6 +301,10 @@ class LayerModel {
       y: (json['y'] as num?)?.toDouble() ?? 0,
       width: (json['width'] as num?)?.toDouble() ?? 120,
       height: (json['height'] as num?)?.toDouble() ?? 120,
+      scaleX: (json['scaleX'] as num?)?.toDouble() ?? 1,
+      scaleY: (json['scaleY'] as num?)?.toDouble() ?? 1,
+      anchorX: (json['anchorX'] as num?)?.toDouble(),
+      anchorY: (json['anchorY'] as num?)?.toDouble(),
       rotation: (json['rotation'] as num?)?.toDouble() ?? 0,
       opacity: (json['opacity'] as num?)?.toDouble() ?? 1,
       color: (json['color'] as num?)?.toInt() ?? 0xFF3F51B5,
@@ -290,6 +324,8 @@ class LayerModel {
       ),
       visible: json['visible'] as bool? ?? true,
       locked: json['locked'] as bool? ?? false,
+      startFrame: (json['startFrame'] as num?)?.toInt() ?? 0,
+      endFrame: (json['endFrame'] as num?)?.toInt() ?? 150,
       animations: ((json['animations'] as List?) ?? const [])
           .map((e) => AnimationTrack.fromJson(e as Map<String, dynamic>))
           .toList(),

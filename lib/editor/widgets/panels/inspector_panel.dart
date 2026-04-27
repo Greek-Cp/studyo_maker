@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../models/animation_model.dart';
 import '../../../models/layer_model.dart';
+import '../../../models/timeline_engine.dart';
 import '../../../models/trigger_model.dart';
 import '../../../renderer/svg_parts.dart';
 import '../../../renderer/svg_source_cache.dart';
@@ -112,58 +113,7 @@ class _LayerInspector extends ConsumerWidget {
           value: layer.name,
           onChanged: (v) => patch((l) => l.copyWith(name: v)),
         ),
-        const _SectionTitle('Transform'),
-        Row(
-          children: [
-            Expanded(
-              child: _NumberField(
-                label: 'X',
-                value: layer.x,
-                onChanged: (v) => patch((l) => l.copyWith(x: v)),
-              ),
-            ),
-            const SizedBox(width: 8),
-            Expanded(
-              child: _NumberField(
-                label: 'Y',
-                value: layer.y,
-                onChanged: (v) => patch((l) => l.copyWith(y: v)),
-              ),
-            ),
-          ],
-        ),
-        Row(
-          children: [
-            Expanded(
-              child: _NumberField(
-                label: 'Width',
-                value: layer.width,
-                onChanged: (v) => patch((l) => l.copyWith(width: v)),
-              ),
-            ),
-            const SizedBox(width: 8),
-            Expanded(
-              child: _NumberField(
-                label: 'Height',
-                value: layer.height,
-                onChanged: (v) => patch((l) => l.copyWith(height: v)),
-              ),
-            ),
-          ],
-        ),
-        _NumberField(
-          label: 'Rotation (deg)',
-          value: layer.rotation * 180 / math.pi,
-          onChanged: (v) =>
-              patch((l) => l.copyWith(rotation: v * math.pi / 180)),
-        ),
-        _SliderField(
-          label: 'Opacity',
-          value: layer.opacity,
-          min: 0,
-          max: 1,
-          onChanged: (v) => patch((l) => l.copyWith(opacity: v)),
-        ),
+        _LottiePropertyEditor(layer: layer),
         if (layer.type == LayerType.image || layer.type == LayerType.svg) ...[
           const _SectionTitle('Frame Layout'),
           _FrameLayoutEditor(layer: layer),
@@ -243,11 +193,581 @@ class _LayerInspector extends ConsumerWidget {
           const _SectionTitle('SVG Parts'),
           _SvgPartsEditor(layer: layer),
         ],
-        const _SectionTitle('Animations'),
-        _AnimationsEditor(layer: layer),
         const _SectionTitle('Triggers'),
         _TriggersEditor(layer: layer),
       ],
+    );
+  }
+}
+
+class _LottiePropertyEditor extends ConsumerWidget {
+  const _LottiePropertyEditor({required this.layer});
+
+  final LayerModel layer;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final state = ref.watch(editorProvider);
+    final notifier = ref.read(editorProvider.notifier);
+    final scene = state.scene;
+    final position = TimelineEngine.layerPropertyValue(
+      scene,
+      layer,
+      SvgPartAnimationProperty.position,
+      state.currentFrame,
+    );
+    final scale = TimelineEngine.layerPropertyValue(
+      scene,
+      layer,
+      SvgPartAnimationProperty.scale,
+      state.currentFrame,
+    );
+    final rotation = TimelineEngine.layerPropertyValue(
+      scene,
+      layer,
+      SvgPartAnimationProperty.rotation,
+      state.currentFrame,
+    );
+    final opacity = TimelineEngine.layerPropertyValue(
+      scene,
+      layer,
+      SvgPartAnimationProperty.opacity,
+      state.currentFrame,
+    );
+    final anchor = TimelineEngine.layerPropertyValue(
+      scene,
+      layer,
+      SvgPartAnimationProperty.anchor,
+      state.currentFrame,
+    );
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const _SectionTitle('Transform'),
+        _LottieFrameStrip(
+          frame: state.currentFrame,
+          fps: scene.fps,
+          autoKey: state.autoKeyframe,
+          onToggleAutoKey: notifier.toggleAutoKeyframe,
+        ),
+        _PropertyControlRow.vector(
+          label: 'Position',
+          icon: Icons.open_with,
+          xLabel: 'X',
+          yLabel: 'Y',
+          x: position.x,
+          y: position.y ?? layer.y,
+          hasKey: notifier.hasPropertyKeyframeAtCurrentFrame(
+            layer,
+            SvgPartAnimationProperty.position,
+          ),
+          onKey: () => notifier.togglePropertyKeyframeAtCurrentFrame(
+            layerId: layer.id,
+            property: SvgPartAnimationProperty.position,
+            value: position.x,
+            valueY: position.y ?? layer.y,
+          ),
+          onX: (v) => notifier.setLayerPosition(layer.id, x: v),
+          onY: (v) => notifier.setLayerPosition(layer.id, y: v),
+        ),
+        _PropertyControlRow.vector(
+          label: 'Scale',
+          icon: Icons.aspect_ratio,
+          xLabel: 'X %',
+          yLabel: 'Y %',
+          x: scale.x * 100,
+          y: (scale.y ?? scale.x) * 100,
+          hasKey: notifier.hasPropertyKeyframeAtCurrentFrame(
+            layer,
+            SvgPartAnimationProperty.scale,
+          ),
+          onKey: () => notifier.togglePropertyKeyframeAtCurrentFrame(
+            layerId: layer.id,
+            property: SvgPartAnimationProperty.scale,
+            value: scale.x,
+            valueY: scale.y ?? scale.x,
+          ),
+          onX: (v) {
+            final factor = (v / 100).clamp(0.05, 20.0).toDouble();
+            if (state.autoKeyframe) {
+              notifier.upsertPropertyKeyframe(
+                layerId: layer.id,
+                property: SvgPartAnimationProperty.scale,
+                value: factor,
+                valueY: scale.y ?? scale.x,
+                initialValue: layer.scaleX,
+                initialValueY: layer.scaleY,
+              );
+            } else {
+              notifier.updateLayer(layer.id, (l) => l.copyWith(scaleX: factor));
+            }
+          },
+          onY: (v) {
+            final factor = (v / 100).clamp(0.05, 20.0).toDouble();
+            if (state.autoKeyframe) {
+              notifier.upsertPropertyKeyframe(
+                layerId: layer.id,
+                property: SvgPartAnimationProperty.scale,
+                value: scale.x,
+                valueY: factor,
+                initialValue: layer.scaleX,
+                initialValueY: layer.scaleY,
+              );
+            } else {
+              notifier.updateLayer(layer.id, (l) => l.copyWith(scaleY: factor));
+            }
+          },
+        ),
+        _PropertyControlRow.scalar(
+          label: 'Rotation',
+          icon: Icons.rotate_right,
+          unit: '°',
+          value: rotation.x,
+          hasKey: notifier.hasPropertyKeyframeAtCurrentFrame(
+            layer,
+            SvgPartAnimationProperty.rotation,
+          ),
+          onKey: () => notifier.togglePropertyKeyframeAtCurrentFrame(
+            layerId: layer.id,
+            property: SvgPartAnimationProperty.rotation,
+            value: rotation.x,
+          ),
+          onChanged: (v) =>
+              notifier.setLayerRotation(layer.id, v * math.pi / 180),
+        ),
+        const SizedBox(height: 8),
+        _AnchorControl(
+          value: anchor,
+          layer: layer,
+          hasKey: notifier.hasPropertyKeyframeAtCurrentFrame(
+            layer,
+            SvgPartAnimationProperty.anchor,
+          ),
+          onKey: () => notifier.togglePropertyKeyframeAtCurrentFrame(
+            layerId: layer.id,
+            property: SvgPartAnimationProperty.anchor,
+            value: anchor.x,
+            valueY: anchor.y ?? 0,
+          ),
+          onChanged: (value) {
+            if (state.autoKeyframe) {
+              notifier.upsertPropertyKeyframe(
+                layerId: layer.id,
+                property: SvgPartAnimationProperty.anchor,
+                value: value.x,
+                valueY: value.y,
+                initialValue: layer.anchorX ?? layer.width / 2,
+                initialValueY: layer.anchorY ?? layer.height / 2,
+              );
+            } else {
+              notifier.updateLayer(
+                layer.id,
+                (l) => l.copyWith(anchorX: value.x, anchorY: value.y),
+              );
+            }
+          },
+        ),
+        const _SectionTitle('Layer'),
+        _PropertyControlRow.scalar(
+          label: 'Opacity',
+          icon: Icons.opacity,
+          unit: '%',
+          value: opacity.x * 100,
+          hasKey: notifier.hasPropertyKeyframeAtCurrentFrame(
+            layer,
+            SvgPartAnimationProperty.opacity,
+          ),
+          onKey: () => notifier.togglePropertyKeyframeAtCurrentFrame(
+            layerId: layer.id,
+            property: SvgPartAnimationProperty.opacity,
+            value: opacity.x,
+          ),
+          onChanged: (v) =>
+              notifier.setLayerOpacity(layer.id, (v / 100).clamp(0, 1)),
+        ),
+        Padding(
+          padding: const EdgeInsets.only(top: 8),
+          child: Row(
+            children: [
+              Expanded(
+                child: _NumberField(
+                  label: 'Start frame',
+                  value: layer.startFrame.toDouble(),
+                  onChanged: (v) => notifier.updateLayer(
+                    layer.id,
+                    (l) => l.copyWith(
+                      startFrame: v.round().clamp(0, scene.totalFrames),
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: _NumberField(
+                  label: 'End frame',
+                  value: layer.endFrame.toDouble(),
+                  onChanged: (v) => notifier.updateLayer(
+                    layer.id,
+                    (l) => l.copyWith(
+                      endFrame: v.round().clamp(
+                        l.startFrame + 1,
+                        scene.totalFrames,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _LottieFrameStrip extends StatelessWidget {
+  const _LottieFrameStrip({
+    required this.frame,
+    required this.fps,
+    required this.autoKey,
+    required this.onToggleAutoKey,
+  });
+
+  final int frame;
+  final int fps;
+  final bool autoKey;
+  final VoidCallback onToggleAutoKey;
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    return Container(
+      margin: const EdgeInsets.only(bottom: 8),
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+      decoration: BoxDecoration(
+        color: const Color(0xFF1E2A31),
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(color: const Color(0xFF2B3A43)),
+      ),
+      child: Row(
+        children: [
+          Text(
+            '${(frame / (fps <= 0 ? 30 : fps)).toStringAsFixed(2)}s  ${frame}f',
+            style: const TextStyle(
+              fontSize: 12,
+              color: Color(0xFFE7EEF3),
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+          const Spacer(),
+          InkWell(
+            borderRadius: BorderRadius.circular(5),
+            onTap: onToggleAutoKey,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
+              child: Row(
+                children: [
+                  Icon(
+                    Icons.key,
+                    size: 14,
+                    color: autoKey
+                        ? const Color(0xFF00C7B1)
+                        : cs.onSurfaceVariant,
+                  ),
+                  const SizedBox(width: 4),
+                  Text(
+                    'Auto',
+                    style: TextStyle(
+                      fontSize: 11,
+                      color: autoKey
+                          ? const Color(0xFF00C7B1)
+                          : cs.onSurfaceVariant,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _PropertyControlRow extends StatelessWidget {
+  const _PropertyControlRow.scalar({
+    required this.label,
+    required this.icon,
+    required this.value,
+    required this.hasKey,
+    required this.onKey,
+    required this.onChanged,
+    this.unit,
+  }) : x = value,
+       y = null,
+       xLabel = null,
+       yLabel = null,
+       onX = null,
+       onY = null;
+
+  const _PropertyControlRow.vector({
+    required this.label,
+    required this.icon,
+    required this.x,
+    required this.y,
+    required this.xLabel,
+    required this.yLabel,
+    required this.hasKey,
+    required this.onKey,
+    required this.onX,
+    required this.onY,
+  }) : value = x,
+       unit = null,
+       onChanged = null;
+
+  final String label;
+  final IconData icon;
+  final double value;
+  final double x;
+  final double? y;
+  final String? unit;
+  final String? xLabel;
+  final String? yLabel;
+  final bool hasKey;
+  final VoidCallback onKey;
+  final ValueChanged<double>? onChanged;
+  final ValueChanged<double>? onX;
+  final ValueChanged<double>? onY;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 7),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(icon, size: 14, color: const Color(0xFF96A6B0)),
+              const SizedBox(width: 6),
+              Text(
+                label,
+                style: const TextStyle(
+                  fontSize: 11.5,
+                  color: Color(0xFFC5D0D8),
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+              const Spacer(),
+              _InspectorKeyDiamond(active: hasKey, onTap: onKey),
+            ],
+          ),
+          const SizedBox(height: 4),
+          if (onChanged != null)
+            _NumberField(
+              label: unit == null ? label : '$label ($unit)',
+              value: value,
+              onChanged: onChanged!,
+            )
+          else
+            Row(
+              children: [
+                Expanded(
+                  child: _NumberField(
+                    label: xLabel ?? 'X',
+                    value: x,
+                    onChanged: onX!,
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: _NumberField(
+                    label: yLabel ?? 'Y',
+                    value: y ?? x,
+                    onChanged: onY!,
+                  ),
+                ),
+              ],
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+class _InspectorKeyDiamond extends StatelessWidget {
+  const _InspectorKeyDiamond({required this.active, required this.onTap});
+
+  final bool active;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return GestureDetector(
+      onTap: onTap,
+      child: Transform.rotate(
+        angle: math.pi / 4,
+        child: Container(
+          width: 15,
+          height: 15,
+          decoration: BoxDecoration(
+            color: active ? const Color(0xFF00C7B1) : Colors.transparent,
+            border: Border.all(
+              color: active ? const Color(0xFF00E5CF) : const Color(0xFF9AABB5),
+              width: 1.2,
+            ),
+            borderRadius: BorderRadius.circular(2),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _AnchorControl extends StatelessWidget {
+  const _AnchorControl({
+    required this.value,
+    required this.layer,
+    required this.hasKey,
+    required this.onKey,
+    required this.onChanged,
+  });
+
+  final TimelinePropertyValue value;
+  final LayerModel layer;
+  final bool hasKey;
+  final VoidCallback onKey;
+  final ValueChanged<TimelinePropertyValue> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 8),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    const Text(
+                      'Anchor point',
+                      style: TextStyle(
+                        fontSize: 11.5,
+                        color: Color(0xFFC5D0D8),
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    const Spacer(),
+                    _InspectorKeyDiamond(active: hasKey, onTap: onKey),
+                  ],
+                ),
+                Row(
+                  children: [
+                    Expanded(
+                      child: _NumberField(
+                        label: 'X',
+                        value: value.x,
+                        onChanged: (v) => onChanged(
+                          TimelinePropertyValue(v, value.y ?? layer.height / 2),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: _NumberField(
+                        label: 'Y',
+                        value: value.y ?? layer.height / 2,
+                        onChanged: (v) =>
+                            onChanged(TimelinePropertyValue(value.x, v)),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(width: 12),
+          _AnchorGrid(
+            width: layer.width,
+            height: layer.height,
+            value: value,
+            onChanged: onChanged,
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _AnchorGrid extends StatelessWidget {
+  const _AnchorGrid({
+    required this.width,
+    required this.height,
+    required this.value,
+    required this.onChanged,
+  });
+
+  final double width;
+  final double height;
+  final TimelinePropertyValue value;
+  final ValueChanged<TimelinePropertyValue> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final points = [
+      TimelinePropertyValue(0, 0),
+      TimelinePropertyValue(width / 2, 0),
+      TimelinePropertyValue(width, 0),
+      TimelinePropertyValue(0, height / 2),
+      TimelinePropertyValue(width / 2, height / 2),
+      TimelinePropertyValue(width, height / 2),
+      TimelinePropertyValue(0, height),
+      TimelinePropertyValue(width / 2, height),
+      TimelinePropertyValue(width, height),
+    ];
+    return Container(
+      width: 96,
+      height: 96,
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: const Color(0xFF202B33),
+        borderRadius: BorderRadius.circular(8),
+      ),
+      child: GridView.count(
+        padding: EdgeInsets.zero,
+        physics: const NeverScrollableScrollPhysics(),
+        crossAxisCount: 3,
+        children: [
+          for (final point in points)
+            GestureDetector(
+              onTap: () => onChanged(point),
+              child: Center(
+                child: Container(
+                  width: 22,
+                  height: 22,
+                  alignment: Alignment.center,
+                  decoration: BoxDecoration(
+                    color:
+                        (point.x - value.x).abs() < 0.1 &&
+                            (point.y! - (value.y ?? 0)).abs() < 0.1
+                        ? const Color(0xFF00BFA7)
+                        : Colors.transparent,
+                    borderRadius: BorderRadius.circular(2),
+                  ),
+                  child: const Icon(
+                    Icons.add,
+                    size: 14,
+                    color: Color(0xFFE8F3F5),
+                  ),
+                ),
+              ),
+            ),
+        ],
+      ),
     );
   }
 }
@@ -354,8 +874,8 @@ class _SvgPartsEditorState extends ConsumerState<_SvgPartsEditor> {
 
   @override
   Widget build(BuildContext context) {
+    final state = ref.watch(editorProvider);
     final palette = _InspectorPalette(context);
-    final cs = Theme.of(context).colorScheme;
     final perPart = widget.layer.animations
         .where((a) => a.targetSvgElementId != null)
         .toList();
@@ -371,6 +891,9 @@ class _SvgPartsEditorState extends ConsumerState<_SvgPartsEditor> {
       builder: (_, snap) {
         final idx = snap.data;
         final total = idx?.parts.length ?? 0;
+        final activePart = state.highlightedSvgLayerId == widget.layer.id
+            ? state.highlightedSvgPartId
+            : null;
         String summary;
         if (snap.connectionState != ConnectionState.done) {
           summary = 'Parsing SVG…';
@@ -407,24 +930,38 @@ class _SvgPartsEditorState extends ConsumerState<_SvgPartsEditor> {
                     : 'Open SVG Parts…',
               ),
             ),
-            if (byId.isNotEmpty) ...[
-              const SizedBox(height: 6),
-              for (final entry in byId.entries)
-                _SvgAnimatedPartRow(
-                  layer: widget.layer,
-                  partId: entry.key,
-                  partInfo: idx?.parts.firstWhere(
-                    (p) => p.id == entry.key,
-                    orElse: () => SvgPartInfo(
-                      id: entry.key,
-                      displayName: entry.key,
-                      elementType: '',
+            if (activePart != null || byId.isNotEmpty) ...[
+              const SizedBox(height: 8),
+              Wrap(
+                spacing: 6,
+                runSpacing: 6,
+                children: [
+                  if (activePart != null)
+                    _InfoPill(
+                      icon: Icons.center_focus_strong,
+                      text: 'Active: $activePart',
                     ),
-                  ),
-                  tracks: entry.value,
-                  palette: palette,
-                  cs: cs,
-                ),
+                  if (byId.isNotEmpty)
+                    _InfoPill(
+                      icon: Icons.motion_photos_auto_outlined,
+                      text:
+                          '${byId.length} animated part${byId.length == 1 ? '' : 's'}',
+                    ),
+                  if (perPart.isNotEmpty)
+                    _InfoPill(
+                      icon: Icons.key,
+                      text:
+                          '${perPart.length} part track${perPart.length == 1 ? '' : 's'}',
+                    ),
+                ],
+              ),
+            ],
+            if (idx != null && idx.parts.isNotEmpty) ...[
+              const SizedBox(height: 6),
+              Text(
+                'Browse parts and create new property tracks from the dialog.',
+                style: TextStyle(fontSize: 10.5, color: palette.labelFaint),
+              ),
             ],
           ],
         );
@@ -433,78 +970,87 @@ class _SvgPartsEditorState extends ConsumerState<_SvgPartsEditor> {
   }
 }
 
-class _SvgAnimatedPartRow extends ConsumerWidget {
-  const _SvgAnimatedPartRow({
-    required this.layer,
-    required this.partId,
-    required this.partInfo,
-    required this.tracks,
-    required this.palette,
-    required this.cs,
-  });
+class _InfoPill extends StatelessWidget {
+  const _InfoPill({required this.icon, required this.text});
 
-  final LayerModel layer;
-  final String partId;
-  final SvgPartInfo? partInfo;
-  final List<AnimationTrack> tracks;
-  final _InspectorPalette palette;
-  final ColorScheme cs;
+  final IconData icon;
+  final String text;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final notifier = ref.read(editorProvider.notifier);
-    final name = partInfo?.displayName ?? partId;
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+      decoration: BoxDecoration(
+        color: cs.surfaceContainerHigh,
+        border: Border.all(color: cs.outlineVariant.withValues(alpha: 0.55)),
+        borderRadius: BorderRadius.circular(999),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icon, size: 12, color: cs.primary),
+          const SizedBox(width: 4),
+          Text(text, style: TextStyle(fontSize: 10.5, color: cs.onSurface)),
+        ],
+      ),
+    );
+  }
+}
+
+// ignore: unused_element
+class _AutoKeyframeStrip extends StatelessWidget {
+  const _AutoKeyframeStrip({
+    required this.enabled,
+    required this.playheadMs,
+    required this.onToggle,
+  });
+
+  final bool enabled;
+  final int playheadMs;
+  final VoidCallback onToggle;
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
     return Container(
       margin: const EdgeInsets.only(bottom: 6),
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
       decoration: BoxDecoration(
-        color: palette.rowBg,
-        borderRadius: BorderRadius.circular(4),
+        color: enabled
+            ? cs.primary.withValues(alpha: 0.10)
+            : cs.surfaceContainerHigh.withValues(alpha: 0.55),
+        borderRadius: BorderRadius.circular(6),
+        border: Border.all(
+          color: enabled
+              ? cs.primary
+              : cs.outlineVariant.withValues(alpha: 0.5),
+        ),
       ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
+      child: Row(
         children: [
-          Row(
-            children: [
-              Icon(
-                Icons.polyline_outlined,
-                size: 14,
-                color: palette.labelMuted,
-              ),
-              const SizedBox(width: 6),
-              Expanded(
-                child: Text(
-                  name,
-                  style: const TextStyle(
-                    fontSize: 12,
-                    fontWeight: FontWeight.w600,
-                  ),
-                  overflow: TextOverflow.ellipsis,
-                ),
-              ),
-              PopupMenuButton<AnimationPreset>(
-                tooltip: 'Add animation for this part',
-                onSelected: (p) => notifier.addAnimation(
-                  layer.id,
-                  p,
-                  targetSvgElementId: partId,
-                  name: '$name · ${p.label}',
-                ),
-                itemBuilder: (_) => [
-                  for (final p in AnimationPreset.values)
-                    if (p != AnimationPreset.none)
-                      PopupMenuItem(value: p, child: Text(p.label)),
-                ],
-                child: Icon(Icons.add, size: 16, color: cs.primary),
-              ),
-            ],
+          Icon(
+            Icons.key,
+            size: 14,
+            color: enabled ? cs.primary : cs.onSurface.withValues(alpha: 0.55),
           ),
-          Padding(
-            padding: const EdgeInsets.only(top: 2, left: 2),
+          const SizedBox(width: 6),
+          Expanded(
             child: Text(
-              'id="$partId"',
-              style: TextStyle(fontSize: 10, color: palette.labelFaint),
+              'Auto keyframe · ${(playheadMs / 1000).toStringAsFixed(2)}s',
+              style: TextStyle(
+                fontSize: 11,
+                color: enabled
+                    ? cs.primary
+                    : cs.onSurface.withValues(alpha: 0.68),
+                fontWeight: FontWeight.w600,
+              ),
             ),
+          ),
+          Switch(
+            value: enabled,
+            onChanged: (_) => onToggle(),
+            materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
           ),
         ],
       ),
@@ -512,6 +1058,7 @@ class _SvgAnimatedPartRow extends ConsumerWidget {
   }
 }
 
+// ignore: unused_element
 class _AnimationsEditor extends ConsumerWidget {
   const _AnimationsEditor({required this.layer});
   final LayerModel layer;
@@ -526,8 +1073,36 @@ class _AnimationsEditor extends ConsumerWidget {
         for (final track in layer.animations)
           _AnimationRow(layerId: layer.id, track: track),
         const SizedBox(height: 4),
+        PopupMenuButton<SvgPartAnimationProperty>(
+          tooltip: 'Add property track',
+          onSelected: (property) => notifier.addLayerPropertyAnimation(
+            layerId: layer.id,
+            property: property,
+            name: property.label,
+          ),
+          itemBuilder: (_) => [
+            for (final property in EditorNotifier.editableAnimationProperties)
+              PopupMenuItem(value: property, child: Text(property.label)),
+          ],
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+            decoration: BoxDecoration(
+              border: Border.all(color: palette.border),
+              borderRadius: BorderRadius.circular(4),
+            ),
+            child: const Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(Icons.add_chart, size: 14),
+                SizedBox(width: 4),
+                Text('Add property track', style: TextStyle(fontSize: 12)),
+              ],
+            ),
+          ),
+        ),
+        const SizedBox(height: 6),
         PopupMenuButton<AnimationPreset>(
-          tooltip: 'Add animation',
+          tooltip: 'Add preset animation',
           onSelected: (p) => notifier.addAnimation(layer.id, p),
           itemBuilder: (_) => [
             for (final p in AnimationPreset.values)
@@ -545,7 +1120,7 @@ class _AnimationsEditor extends ConsumerWidget {
               children: [
                 Icon(Icons.add, size: 14),
                 SizedBox(width: 4),
-                Text('Add animation', style: TextStyle(fontSize: 12)),
+                Text('Add preset', style: TextStyle(fontSize: 12)),
               ],
             ),
           ),
@@ -562,196 +1137,720 @@ class _AnimationRow extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final state = ref.watch(editorProvider);
     final notifier = ref.read(editorProvider.notifier);
     final cs = Theme.of(context).colorScheme;
     final palette = _InspectorPalette(context);
-    return Container(
-      margin: const EdgeInsets.only(bottom: 6),
-      padding: const EdgeInsets.all(8),
-      decoration: BoxDecoration(
-        color: cs.surfaceContainerHigh,
+    final selected = state.selectedAnimationId == track.id;
+    final partId = track.targetSvgElementId;
+    final isPropertyTrack = track.property != null;
+    final typeLabel = track.property?.label ?? track.preset.label;
+
+    void activate() {
+      notifier.selectLayer(layerId);
+      notifier.selectAnimation(track.id);
+      if (partId == null) {
+        notifier.clearSvgPartHighlight(clearSelectedAnimation: false);
+      } else {
+        notifier.highlightSvgPart(
+          layerId: layerId,
+          partId: partId,
+          source: SvgPartHighlightSource.inspector,
+          animationId: track.id,
+        );
+      }
+    }
+
+    return MouseRegion(
+      onEnter: (_) {
+        if (partId != null) {
+          notifier.hoverSvgPart(layerId: layerId, partId: partId);
+        }
+      },
+      onExit: (_) {
+        if (partId != null) notifier.clearSvgPartHover();
+      },
+      child: InkWell(
+        onTap: activate,
         borderRadius: BorderRadius.circular(4),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Row(
+        child: Container(
+          margin: const EdgeInsets.only(bottom: 6),
+          padding: const EdgeInsets.all(8),
+          decoration: BoxDecoration(
+            color: selected
+                ? cs.primary.withValues(alpha: 0.08)
+                : cs.surfaceContainerHigh,
+            borderRadius: BorderRadius.circular(4),
+            border: Border.all(
+              color: selected
+                  ? cs.primary
+                  : cs.outlineVariant.withValues(alpha: 0.45),
+            ),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    _TextField(
-                      label: 'Name',
-                      value: track.name,
-                      onChanged: (v) => notifier.updateAnimation(
-                        layerId,
-                        track.id,
-                        (t) => t.copyWith(name: v),
-                      ),
+              Row(
+                children: [
+                  Icon(
+                    isPropertyTrack ? Icons.diamond_outlined : Icons.animation,
+                    size: 16,
+                    color: selected ? cs.primary : palette.labelMuted,
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: selected
+                        ? _TextField(
+                            label: 'Track name',
+                            value: track.name,
+                            onChanged: (v) => notifier.updateAnimation(
+                              layerId,
+                              track.id,
+                              (t) => t.copyWith(name: v),
+                            ),
+                          )
+                        : Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                track.name,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w700,
+                                  color: cs.onSurface,
+                                ),
+                              ),
+                              const SizedBox(height: 2),
+                              Text(
+                                partId == null
+                                    ? typeLabel
+                                    : '$partId · $typeLabel',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontSize: 10,
+                                  color: palette.labelFaint,
+                                ),
+                              ),
+                            ],
+                          ),
+                  ),
+                  if (!selected)
+                    Icon(
+                      Icons.edit_outlined,
+                      size: 14,
+                      color: palette.labelFaint,
                     ),
-                    if (track.targetSvgElementId != null)
-                      Padding(
-                        padding: const EdgeInsets.only(top: 2),
-                        child: Text(
-                          'Targets part: ${track.targetSvgElementId}',
-                          style: TextStyle(
-                            fontSize: 10,
-                            color: palette.labelFaint,
+                  IconButton(
+                    tooltip: 'Delete',
+                    iconSize: 16,
+                    padding: EdgeInsets.zero,
+                    constraints: const BoxConstraints(
+                      maxWidth: 24,
+                      maxHeight: 24,
+                    ),
+                    onPressed: () =>
+                        notifier.deleteAnimation(layerId, track.id),
+                    icon: const Icon(Icons.delete_outline),
+                  ),
+                ],
+              ),
+              if (partId != null && selected)
+                Padding(
+                  padding: const EdgeInsets.only(left: 24, bottom: 4),
+                  child: Text(
+                    'Targets SVG part: $partId',
+                    style: TextStyle(fontSize: 10, color: palette.labelFaint),
+                  ),
+                ),
+              if (selected) ...[
+                if (isPropertyTrack)
+                  _SvgPartTrackEditor(layerId: layerId, track: track)
+                else
+                  _PresetTrackEditor(layerId: layerId, track: track),
+                Row(
+                  children: [
+                    Expanded(
+                      child: _NumberField(
+                        label: 'Start (ms)',
+                        value: track.startTimeMs.toDouble(),
+                        onChanged: (v) => notifier.updateAnimation(
+                          layerId,
+                          track.id,
+                          (t) => t.copyWith(
+                            startTimeMs: v.round().clamp(0, 600000).toInt(),
                           ),
                         ),
                       ),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: _NumberField(
+                        label: 'Duration (ms)',
+                        value: track.durationMs.toDouble(),
+                        onChanged: (v) => notifier.updateAnimation(
+                          layerId,
+                          track.id,
+                          (t) => t.copyWith(
+                            durationMs: v.round().clamp(50, 600000).toInt(),
+                          ),
+                        ),
+                      ),
+                    ),
                   ],
                 ),
-              ),
-              IconButton(
-                tooltip: 'Delete',
-                iconSize: 16,
-                padding: EdgeInsets.zero,
-                constraints: const BoxConstraints(maxWidth: 24, maxHeight: 24),
-                onPressed: () => notifier.deleteAnimation(layerId, track.id),
-                icon: const Icon(Icons.delete_outline),
-              ),
+                Row(
+                  children: [
+                    Expanded(
+                      child: CheckboxListTile(
+                        dense: true,
+                        contentPadding: EdgeInsets.zero,
+                        controlAffinity: ListTileControlAffinity.leading,
+                        title: const Text(
+                          'Loop',
+                          style: TextStyle(fontSize: 12),
+                        ),
+                        value: track.loop,
+                        onChanged: (v) => notifier.updateAnimation(
+                          layerId,
+                          track.id,
+                          (t) => t.copyWith(loop: v ?? false),
+                        ),
+                      ),
+                    ),
+                    Expanded(
+                      child: CheckboxListTile(
+                        dense: true,
+                        contentPadding: EdgeInsets.zero,
+                        controlAffinity: ListTileControlAffinity.leading,
+                        title: const Text(
+                          'Auto',
+                          style: TextStyle(fontSize: 12),
+                        ),
+                        value: track.autoPlay,
+                        onChanged: (v) => notifier.updateAnimation(
+                          layerId,
+                          track.id,
+                          (t) => t.copyWith(autoPlay: v ?? false),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ] else
+                _TrackInlineSummary(track: track),
             ],
           ),
-          Padding(
-            padding: const EdgeInsets.symmetric(vertical: 4),
-            child: DropdownButtonFormField<AnimationPreset>(
-              isDense: true,
-              decoration: _denseDecoration('Preset'),
-              initialValue: track.preset,
-              style: TextStyle(
-                fontSize: 12,
-                color: Theme.of(context).colorScheme.onSurface,
-              ),
-              items: [
-                for (final p in AnimationPreset.values)
-                  if (p != AnimationPreset.none)
-                    DropdownMenuItem(value: p, child: Text(p.label)),
-              ],
-              onChanged: (v) {
-                if (v == null) return;
-                notifier.updateAnimation(
-                  layerId,
-                  track.id,
-                  (t) => t.copyWith(preset: v),
-                );
-              },
-            ),
+        ),
+      ),
+    );
+  }
+}
+
+class _TrackInlineSummary extends StatelessWidget {
+  const _TrackInlineSummary({required this.track});
+
+  final AnimationTrack track;
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final textColor = cs.onSurface.withValues(alpha: 0.62);
+    return Padding(
+      padding: const EdgeInsets.only(left: 24, top: 6),
+      child: Wrap(
+        spacing: 6,
+        runSpacing: 4,
+        children: [
+          _MiniTag(text: '${track.startTimeMs}ms'),
+          _MiniTag(text: '${track.durationMs}ms'),
+          if (track.loop) const _MiniTag(text: 'Loop'),
+          if (track.autoPlay) const _MiniTag(text: 'Auto'),
+          if (track.keyframes.isNotEmpty)
+            _MiniTag(text: '${track.keyframes.length} keyframes'),
+          Text(
+            'Click to edit',
+            style: TextStyle(fontSize: 10, color: textColor),
           ),
+        ],
+      ),
+    );
+  }
+}
+
+class _MiniTag extends StatelessWidget {
+  const _MiniTag({required this.text});
+
+  final String text;
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+      decoration: BoxDecoration(
+        color: cs.surfaceContainerLow,
+        borderRadius: BorderRadius.circular(5),
+        border: Border.all(color: cs.outlineVariant.withValues(alpha: 0.45)),
+      ),
+      child: Text(
+        text,
+        style: TextStyle(
+          fontSize: 9.5,
+          color: cs.onSurface.withValues(alpha: 0.68),
+        ),
+      ),
+    );
+  }
+}
+
+class _PresetTrackEditor extends ConsumerWidget {
+  const _PresetTrackEditor({required this.layerId, required this.track});
+  final String layerId;
+  final AnimationTrack track;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final notifier = ref.read(editorProvider.notifier);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Padding(
+          padding: const EdgeInsets.symmetric(vertical: 4),
+          child: DropdownButtonFormField<AnimationPreset>(
+            isDense: true,
+            decoration: _denseDecoration('Preset'),
+            initialValue: track.preset == AnimationPreset.none
+                ? null
+                : track.preset,
+            style: TextStyle(
+              fontSize: 12,
+              color: Theme.of(context).colorScheme.onSurface,
+            ),
+            items: [
+              for (final p in AnimationPreset.values)
+                if (p != AnimationPreset.none)
+                  DropdownMenuItem(value: p, child: Text(p.label)),
+            ],
+            onChanged: (v) {
+              if (v == null) return;
+              notifier.updateAnimation(
+                layerId,
+                track.id,
+                (t) => t.copyWith(
+                  preset: v,
+                  clearProperty: true,
+                  keyframes: const [],
+                ),
+              );
+            },
+          ),
+        ),
+        if (track.preset == AnimationPreset.translate)
           Row(
             children: [
               Expanded(
                 child: _NumberField(
-                  label: 'Start (ms)',
-                  value: track.startTimeMs.toDouble(),
+                  label: 'Translate X',
+                  value: track.translateX,
                   onChanged: (v) => notifier.updateAnimation(
                     layerId,
                     track.id,
-                    (t) => t.copyWith(startTimeMs: v.toInt()),
+                    (t) => t.copyWith(translateX: v),
                   ),
                 ),
               ),
               const SizedBox(width: 8),
               Expanded(
                 child: _NumberField(
-                  label: 'Duration (ms)',
-                  value: track.durationMs.toDouble(),
+                  label: 'Translate Y',
+                  value: track.translateY,
                   onChanged: (v) => notifier.updateAnimation(
                     layerId,
                     track.id,
-                    (t) => t.copyWith(durationMs: v.toInt()),
+                    (t) => t.copyWith(translateY: v),
                   ),
                 ),
               ),
             ],
           ),
-          if (track.preset == AnimationPreset.translate) ...[
-            Row(
-              children: [
-                Expanded(
-                  child: _NumberField(
-                    label: 'Translate X',
-                    value: track.translateX,
-                    onChanged: (v) => notifier.updateAnimation(
-                      layerId,
-                      track.id,
-                      (t) => t.copyWith(translateX: v),
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: _NumberField(
-                    label: 'Translate Y',
-                    value: track.translateY,
-                    onChanged: (v) => notifier.updateAnimation(
-                      layerId,
-                      track.id,
-                      (t) => t.copyWith(translateY: v),
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ],
-          if (track.preset == AnimationPreset.colorFlash ||
-              track.preset == AnimationPreset.colorTween) ...[
-            Padding(
-              padding: const EdgeInsets.only(top: 4),
-              child: _ColorField(
-                label: 'From color',
-                value: track.colorFrom,
-                onChanged: (v) => notifier.updateAnimation(
-                  layerId,
-                  track.id,
-                  (t) => t.copyWith(colorFrom: v),
-                ),
-              ),
-            ),
-            _ColorField(
-              label: 'To color',
-              value: track.colorTo,
+        if (track.preset == AnimationPreset.colorFlash ||
+            track.preset == AnimationPreset.colorTween) ...[
+          Padding(
+            padding: const EdgeInsets.only(top: 4),
+            child: _ColorField(
+              label: 'From color',
+              value: track.colorFrom,
               onChanged: (v) => notifier.updateAnimation(
                 layerId,
                 track.id,
-                (t) => t.copyWith(colorTo: v),
+                (t) => t.copyWith(colorFrom: v),
+              ),
+            ),
+          ),
+          _ColorField(
+            label: 'To color',
+            value: track.colorTo,
+            onChanged: (v) => notifier.updateAnimation(
+              layerId,
+              track.id,
+              (t) => t.copyWith(colorTo: v),
+            ),
+          ),
+        ],
+      ],
+    );
+  }
+}
+
+class _SvgPartTrackEditor extends ConsumerWidget {
+  const _SvgPartTrackEditor({required this.layerId, required this.track});
+  final String layerId;
+  final AnimationTrack track;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final notifier = ref.read(editorProvider.notifier);
+    final property = track.property ?? SvgPartAnimationProperty.position;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Padding(
+          padding: const EdgeInsets.symmetric(vertical: 4),
+          child: DropdownButtonFormField<SvgPartAnimationProperty>(
+            isDense: true,
+            decoration: _denseDecoration('Property'),
+            initialValue: property,
+            style: TextStyle(
+              fontSize: 12,
+              color: Theme.of(context).colorScheme.onSurface,
+            ),
+            items: [
+              for (final p in EditorNotifier.editableAnimationProperties)
+                DropdownMenuItem(value: p, child: Text(p.label)),
+            ],
+            onChanged: (next) {
+              if (next == null) return;
+              final base = next.defaultValue;
+              final valueY = next.isVector ? base : null;
+              notifier.updateAnimation(
+                layerId,
+                track.id,
+                (t) => t.copyWith(
+                  preset: AnimationPreset.none,
+                  property: next,
+                  keyframes: t.keyframes.isEmpty
+                      ? [
+                          AnimationKeyframe(
+                            timeMs: 0,
+                            value: base,
+                            valueY: valueY,
+                          ),
+                          AnimationKeyframe(
+                            timeMs: t.durationMs,
+                            value: base,
+                            valueY: valueY,
+                          ),
+                        ]
+                      : t.keyframes,
+                ),
+              );
+            },
+          ),
+        ),
+        Row(
+          children: [
+            Expanded(
+              child: _NumberField(
+                label: 'Pivot X',
+                value: track.pivotX ?? 0,
+                onChanged: (v) => notifier.updateAnimation(
+                  layerId,
+                  track.id,
+                  (t) => t.copyWith(pivotX: v),
+                ),
+              ),
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: _NumberField(
+                label: 'Pivot Y',
+                value: track.pivotY ?? 0,
+                onChanged: (v) => notifier.updateAnimation(
+                  layerId,
+                  track.id,
+                  (t) => t.copyWith(pivotY: v),
+                ),
               ),
             ),
           ],
-          Row(
+        ),
+        _KeyframesEditor(layerId: layerId, track: track, property: property),
+      ],
+    );
+  }
+}
+
+class _KeyframesEditor extends ConsumerWidget {
+  const _KeyframesEditor({
+    required this.layerId,
+    required this.track,
+    required this.property,
+  });
+
+  final String layerId;
+  final AnimationTrack track;
+  final SvgPartAnimationProperty property;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final state = ref.watch(editorProvider);
+    final notifier = ref.read(editorProvider.notifier);
+    final palette = _InspectorPalette(context);
+    final frames = [...track.keyframes]
+      ..sort((a, b) => a.timeMs.compareTo(b.timeMs));
+    final selectedIndex = state.selectedAnimationId == track.id
+        ? state.selectedKeyframeIndex
+        : null;
+
+    void updateFrames(List<AnimationKeyframe> next) {
+      next.sort((a, b) => a.timeMs.compareTo(b.timeMs));
+      notifier.updateAnimation(
+        layerId,
+        track.id,
+        (t) => t.copyWith(keyframes: next),
+      );
+    }
+
+    return Padding(
+      padding: const EdgeInsets.only(top: 6),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(
+            'Keyframes (${frames.length})',
+            style: TextStyle(fontSize: 11, color: palette.labelMuted),
+          ),
+          const SizedBox(height: 4),
+          for (var i = 0; i < frames.length; i++)
+            _KeyframeRow(
+              index: i,
+              frame: frames[i],
+              property: property,
+              selected: selectedIndex == i,
+              hovered:
+                  state.hoveredKeyframeTrackId == track.id &&
+                  state.hoveredKeyframeIndex == i,
+              canDelete: frames.length > 1,
+              onSelect: () =>
+                  notifier.selectKeyframe(animationId: track.id, index: i),
+              onHover: (hovered) {
+                if (hovered) {
+                  notifier.hoverKeyframe(animationId: track.id, index: i);
+                } else {
+                  notifier.clearKeyframeHover();
+                }
+              },
+              onChanged: (nextFrame) {
+                final next = [...frames];
+                next[i] = nextFrame.copyWith(
+                  timeMs: nextFrame.timeMs.clamp(0, track.durationMs).toInt(),
+                );
+                updateFrames(next);
+              },
+              onDelete: () {
+                final next = [...frames]..removeAt(i);
+                updateFrames(next);
+                if (selectedIndex == i) {
+                  notifier.clearSelectedKeyframe();
+                }
+              },
+            ),
+          TextButton.icon(
+            onPressed: () {
+              final nextTime = frames.isEmpty
+                  ? 0
+                  : (frames.last.timeMs + 100).clamp(0, track.durationMs);
+              final nextValue = frames.isEmpty
+                  ? property.defaultValue
+                  : frames.last.value;
+              final nextValueY = property.isVector
+                  ? (frames.isEmpty
+                        ? property.defaultValue
+                        : frames.last.valueY ?? frames.last.value)
+                  : null;
+              final next = [
+                ...frames,
+                AnimationKeyframe(
+                  timeMs: nextTime.toInt(),
+                  value: nextValue,
+                  valueY: nextValueY,
+                  easing: AnimationKeyframeEasing.linear,
+                ),
+              ];
+              updateFrames(next);
+              notifier.selectKeyframe(
+                animationId: track.id,
+                index: next.length - 1,
+              );
+            },
+            icon: const Icon(Icons.add, size: 14),
+            label: const Text('Add keyframe'),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _KeyframeRow extends StatelessWidget {
+  const _KeyframeRow({
+    required this.index,
+    required this.frame,
+    required this.property,
+    required this.selected,
+    required this.hovered,
+    required this.canDelete,
+    required this.onSelect,
+    required this.onHover,
+    required this.onChanged,
+    required this.onDelete,
+  });
+
+  final int index;
+  final AnimationKeyframe frame;
+  final SvgPartAnimationProperty property;
+  final bool selected;
+  final bool hovered;
+  final bool canDelete;
+  final VoidCallback onSelect;
+  final ValueChanged<bool> onHover;
+  final ValueChanged<AnimationKeyframe> onChanged;
+  final VoidCallback onDelete;
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final unit = property.unitLabel;
+    return MouseRegion(
+      onEnter: (_) => onHover(true),
+      onExit: (_) => onHover(false),
+      child: InkWell(
+        onTap: onSelect,
+        borderRadius: BorderRadius.circular(6),
+        child: Container(
+          margin: const EdgeInsets.only(bottom: 6),
+          padding: const EdgeInsets.fromLTRB(8, 6, 4, 6),
+          decoration: BoxDecoration(
+            color: selected
+                ? cs.primary.withValues(alpha: 0.10)
+                : hovered
+                ? cs.surfaceContainerHighest.withValues(alpha: 0.55)
+                : cs.surfaceContainerHigh.withValues(alpha: 0.55),
+            borderRadius: BorderRadius.circular(6),
+            border: Border.all(
+              color: selected
+                  ? cs.primary
+                  : cs.outlineVariant.withValues(alpha: 0.45),
+            ),
+          ),
+          child: Row(
             children: [
-              Expanded(
-                child: CheckboxListTile(
-                  dense: true,
-                  contentPadding: EdgeInsets.zero,
-                  controlAffinity: ListTileControlAffinity.leading,
-                  title: const Text('Loop', style: TextStyle(fontSize: 12)),
-                  value: track.loop,
-                  onChanged: (v) => notifier.updateAnimation(
-                    layerId,
-                    track.id,
-                    (t) => t.copyWith(loop: v ?? false),
+              Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Transform.rotate(
+                    angle: 0.7853981633974483,
+                    child: Container(
+                      width: 9,
+                      height: 9,
+                      decoration: BoxDecoration(
+                        color: selected ? cs.primary : const Color(0xFFFFC300),
+                        border: Border.all(color: Colors.white, width: 1),
+                      ),
+                    ),
                   ),
+                  const SizedBox(height: 5),
+                  Text(
+                    '${index + 1}',
+                    style: TextStyle(
+                      fontSize: 9,
+                      color: cs.onSurface.withValues(alpha: 0.55),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(width: 8),
+              SizedBox(
+                width: 72,
+                child: _NumberField(
+                  label: 'Time',
+                  value: frame.timeMs.toDouble(),
+                  onChanged: (v) =>
+                      onChanged(frame.copyWith(timeMs: v.round())),
                 ),
               ),
-              Expanded(
-                child: CheckboxListTile(
-                  dense: true,
-                  contentPadding: EdgeInsets.zero,
-                  controlAffinity: ListTileControlAffinity.leading,
-                  title: const Text('Auto', style: TextStyle(fontSize: 12)),
-                  value: track.autoPlay,
-                  onChanged: (v) => notifier.updateAnimation(
-                    layerId,
-                    track.id,
-                    (t) => t.copyWith(autoPlay: v ?? false),
+              const SizedBox(width: 6),
+              if (property.isVector) ...[
+                Expanded(
+                  child: _NumberField(
+                    label: unit.isEmpty ? 'X' : 'X ($unit)',
+                    value: frame.value,
+                    onChanged: (v) => onChanged(frame.copyWith(value: v)),
                   ),
                 ),
+                const SizedBox(width: 6),
+                Expanded(
+                  child: _NumberField(
+                    label: unit.isEmpty ? 'Y' : 'Y ($unit)',
+                    value: frame.valueY ?? frame.value,
+                    onChanged: (v) => onChanged(frame.copyWith(valueY: v)),
+                  ),
+                ),
+              ] else
+                Expanded(
+                  child: _NumberField(
+                    label: unit.isEmpty ? 'Value' : 'Value ($unit)',
+                    value: frame.value,
+                    onChanged: (v) => onChanged(frame.copyWith(value: v)),
+                  ),
+                ),
+              const SizedBox(width: 6),
+              SizedBox(
+                width: 96,
+                child: DropdownButtonFormField<AnimationKeyframeEasing>(
+                  isDense: true,
+                  decoration: _denseDecoration('Ease'),
+                  initialValue: frame.easing,
+                  style: TextStyle(fontSize: 11, color: cs.onSurface),
+                  items: [
+                    for (final easing in AnimationKeyframeEasing.values)
+                      DropdownMenuItem(
+                        value: easing,
+                        child: Text(easing.label),
+                      ),
+                  ],
+                  onChanged: (easing) {
+                    if (easing != null) {
+                      onChanged(frame.copyWith(easing: easing));
+                    }
+                  },
+                ),
+              ),
+              IconButton(
+                tooltip: 'Delete keyframe',
+                iconSize: 14,
+                visualDensity: VisualDensity.compact,
+                padding: EdgeInsets.zero,
+                constraints: const BoxConstraints(maxWidth: 24, maxHeight: 24),
+                onPressed: canDelete ? onDelete : null,
+                icon: const Icon(Icons.close),
               ),
             ],
           ),
-        ],
+        ),
       ),
     );
   }
@@ -866,7 +1965,9 @@ class _TriggerRow extends ConsumerWidget {
               for (final a in layer.animations)
                 DropdownMenuItem(
                   value: a.id,
-                  child: Text('${a.preset.label} · ${a.name}'),
+                  child: Text(
+                    '${a.property?.label ?? a.preset.label} · ${a.name}',
+                  ),
                 ),
             ],
             onChanged: (v) {
@@ -1089,6 +2190,7 @@ class _NumberFieldState extends State<_NumberField> {
   }
 }
 
+// ignore: unused_element
 class _SliderField extends StatelessWidget {
   const _SliderField({
     required this.label,

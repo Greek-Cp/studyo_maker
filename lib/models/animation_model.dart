@@ -24,6 +24,175 @@ enum AnimationPreset {
   colorTween,
 }
 
+enum SvgPartAnimationProperty {
+  position,
+  scale,
+  translateX,
+  translateY,
+  scaleX,
+  scaleY,
+  rotation,
+  opacity,
+  anchor,
+}
+
+extension SvgPartAnimationPropertyX on SvgPartAnimationProperty {
+  String get label {
+    switch (this) {
+      case SvgPartAnimationProperty.position:
+        return 'Position';
+      case SvgPartAnimationProperty.scale:
+        return 'Scale';
+      case SvgPartAnimationProperty.translateX:
+        return 'Translate X';
+      case SvgPartAnimationProperty.translateY:
+        return 'Translate Y';
+      case SvgPartAnimationProperty.scaleX:
+        return 'Scale X';
+      case SvgPartAnimationProperty.scaleY:
+        return 'Scale Y';
+      case SvgPartAnimationProperty.rotation:
+        return 'Rotation';
+      case SvgPartAnimationProperty.opacity:
+        return 'Opacity';
+      case SvgPartAnimationProperty.anchor:
+        return 'Anchor';
+    }
+  }
+
+  String get unitLabel {
+    switch (this) {
+      case SvgPartAnimationProperty.position:
+      case SvgPartAnimationProperty.anchor:
+      case SvgPartAnimationProperty.translateX:
+      case SvgPartAnimationProperty.translateY:
+        return 'px';
+      case SvgPartAnimationProperty.rotation:
+        return 'deg';
+      case SvgPartAnimationProperty.scale:
+      case SvgPartAnimationProperty.scaleX:
+      case SvgPartAnimationProperty.scaleY:
+      case SvgPartAnimationProperty.opacity:
+        return '';
+    }
+  }
+
+  double get defaultValue {
+    switch (this) {
+      case SvgPartAnimationProperty.position:
+      case SvgPartAnimationProperty.anchor:
+      case SvgPartAnimationProperty.translateX:
+      case SvgPartAnimationProperty.translateY:
+      case SvgPartAnimationProperty.rotation:
+        return 0;
+      case SvgPartAnimationProperty.scale:
+      case SvgPartAnimationProperty.scaleX:
+      case SvgPartAnimationProperty.scaleY:
+      case SvgPartAnimationProperty.opacity:
+        return 1;
+    }
+  }
+
+  bool get isVector {
+    switch (this) {
+      case SvgPartAnimationProperty.position:
+      case SvgPartAnimationProperty.scale:
+      case SvgPartAnimationProperty.anchor:
+        return true;
+      case SvgPartAnimationProperty.translateX:
+      case SvgPartAnimationProperty.translateY:
+      case SvgPartAnimationProperty.scaleX:
+      case SvgPartAnimationProperty.scaleY:
+      case SvgPartAnimationProperty.rotation:
+      case SvgPartAnimationProperty.opacity:
+        return false;
+    }
+  }
+
+  bool get isLegacyAxisProperty {
+    switch (this) {
+      case SvgPartAnimationProperty.translateX:
+      case SvgPartAnimationProperty.translateY:
+      case SvgPartAnimationProperty.scaleX:
+      case SvgPartAnimationProperty.scaleY:
+        return true;
+      case SvgPartAnimationProperty.position:
+      case SvgPartAnimationProperty.scale:
+      case SvgPartAnimationProperty.rotation:
+      case SvgPartAnimationProperty.opacity:
+      case SvgPartAnimationProperty.anchor:
+        return false;
+    }
+  }
+}
+
+enum AnimationKeyframeEasing { linear, easeIn, easeOut, easeInOut, hold }
+
+extension AnimationKeyframeEasingX on AnimationKeyframeEasing {
+  String get label {
+    switch (this) {
+      case AnimationKeyframeEasing.linear:
+        return 'Linear';
+      case AnimationKeyframeEasing.easeIn:
+        return 'Ease in';
+      case AnimationKeyframeEasing.easeOut:
+        return 'Ease out';
+      case AnimationKeyframeEasing.easeInOut:
+        return 'Ease in-out';
+      case AnimationKeyframeEasing.hold:
+        return 'Hold';
+    }
+  }
+}
+
+class AnimationKeyframe {
+  const AnimationKeyframe({
+    required this.timeMs,
+    required this.value,
+    this.valueY,
+    this.easing = AnimationKeyframeEasing.linear,
+  });
+
+  final int timeMs;
+  final double value;
+  final double? valueY;
+  final AnimationKeyframeEasing easing;
+
+  AnimationKeyframe copyWith({
+    int? timeMs,
+    double? value,
+    double? valueY,
+    AnimationKeyframeEasing? easing,
+    bool clearValueY = false,
+  }) {
+    return AnimationKeyframe(
+      timeMs: timeMs ?? this.timeMs,
+      value: value ?? this.value,
+      valueY: clearValueY ? null : (valueY ?? this.valueY),
+      easing: easing ?? this.easing,
+    );
+  }
+
+  Map<String, dynamic> toJson() => {
+    'timeMs': timeMs,
+    'value': value,
+    if (valueY != null) 'valueY': valueY,
+    'easing': easing.name,
+  };
+
+  factory AnimationKeyframe.fromJson(Map<String, dynamic> json) {
+    return AnimationKeyframe(
+      timeMs: (json['timeMs'] as num?)?.toInt() ?? 0,
+      value: (json['value'] as num?)?.toDouble() ?? 0,
+      valueY: (json['valueY'] as num?)?.toDouble(),
+      easing: AnimationKeyframeEasing.values.firstWhere(
+        (e) => e.name == json['easing'],
+        orElse: () => AnimationKeyframeEasing.linear,
+      ),
+    );
+  }
+}
+
 extension AnimationPresetX on AnimationPreset {
   String get label {
     switch (this) {
@@ -107,6 +276,10 @@ class AnimationTrack {
     this.colorFrom = 0xFFFF6666,
     this.colorTo = 0xFF6666FF,
     this.targetSvgElementId,
+    this.property,
+    this.keyframes = const [],
+    this.pivotX,
+    this.pivotY,
   });
 
   final String id;
@@ -136,7 +309,18 @@ class AnimationTrack {
   /// animation targets the whole layer.
   final String? targetSvgElementId;
 
+  /// Property-driven authoring track for SVG part animation. This replaces
+  /// preset-based part animation for new tracks while preserving legacy JSON.
+  final SvgPartAnimationProperty? property;
+  final List<AnimationKeyframe> keyframes;
+
+  /// Optional pivot in SVG viewBox coordinates. When null, runtime uses the
+  /// resolved bounds center for the target part.
+  final double? pivotX;
+  final double? pivotY;
+
   bool get isPerPart => targetSvgElementId != null;
+  bool get isPropertyTrack => property != null && keyframes.isNotEmpty;
 
   int get endTimeMs => startTimeMs + durationMs;
 
@@ -153,7 +337,13 @@ class AnimationTrack {
     int? colorFrom,
     int? colorTo,
     String? targetSvgElementId,
+    SvgPartAnimationProperty? property,
+    List<AnimationKeyframe>? keyframes,
+    double? pivotX,
+    double? pivotY,
     bool clearTarget = false,
+    bool clearProperty = false,
+    bool clearPivot = false,
   }) {
     return AnimationTrack(
       id: id ?? this.id,
@@ -170,40 +360,65 @@ class AnimationTrack {
       targetSvgElementId: clearTarget
           ? null
           : (targetSvgElementId ?? this.targetSvgElementId),
+      property: clearProperty ? null : (property ?? this.property),
+      keyframes: keyframes ?? this.keyframes,
+      pivotX: clearPivot ? null : (pivotX ?? this.pivotX),
+      pivotY: clearPivot ? null : (pivotY ?? this.pivotY),
     );
   }
 
   Map<String, dynamic> toJson() => {
-        'id': id,
-        'name': name,
-        'preset': preset.name,
-        'durationMs': durationMs,
-        'startTimeMs': startTimeMs,
-        'loop': loop,
-        'autoPlay': autoPlay,
-        'translateX': translateX,
-        'translateY': translateY,
-        'colorFrom': colorFrom,
-        'colorTo': colorTo,
-        if (targetSvgElementId != null)
-          'targetSvgElementId': targetSvgElementId,
-      };
+    'id': id,
+    'name': name,
+    'preset': preset.name,
+    'durationMs': durationMs,
+    'startTimeMs': startTimeMs,
+    'loop': loop,
+    'autoPlay': autoPlay,
+    'translateX': translateX,
+    'translateY': translateY,
+    'colorFrom': colorFrom,
+    'colorTo': colorTo,
+    if (targetSvgElementId != null) 'targetSvgElementId': targetSvgElementId,
+    if (property != null) 'property': property!.name,
+    if (keyframes.isNotEmpty)
+      'keyframes': keyframes.map((k) => k.toJson()).toList(),
+    if (pivotX != null) 'pivotX': pivotX,
+    if (pivotY != null) 'pivotY': pivotY,
+  };
 
-  factory AnimationTrack.fromJson(Map<String, dynamic> json) => AnimationTrack(
-        id: json['id'] as String,
-        name: json['name'] as String? ?? '',
-        preset: AnimationPreset.values.firstWhere(
-          (e) => e.name == json['preset'],
-          orElse: () => AnimationPreset.none,
-        ),
-        durationMs: (json['durationMs'] as num?)?.toInt() ?? 600,
-        startTimeMs: (json['startTimeMs'] as num?)?.toInt() ?? 0,
-        loop: json['loop'] as bool? ?? false,
-        autoPlay: json['autoPlay'] as bool? ?? false,
-        translateX: (json['translateX'] as num?)?.toDouble() ?? 0,
-        translateY: (json['translateY'] as num?)?.toDouble() ?? 0,
-        colorFrom: (json['colorFrom'] as num?)?.toInt() ?? 0xFFFF6666,
-        colorTo: (json['colorTo'] as num?)?.toInt() ?? 0xFF6666FF,
-        targetSvgElementId: json['targetSvgElementId'] as String?,
-      );
+  factory AnimationTrack.fromJson(Map<String, dynamic> json) {
+    final property = SvgPartAnimationProperty.values.firstWhere(
+      (e) => e.name == json['property'],
+      orElse: () => SvgPartAnimationProperty.translateX,
+    );
+    final hasProperty = json['property'] != null;
+    final keyframes = ((json['keyframes'] as List?) ?? const [])
+        .map(
+          (e) =>
+              AnimationKeyframe.fromJson(Map<String, dynamic>.from(e as Map)),
+        )
+        .toList();
+    return AnimationTrack(
+      id: json['id'] as String,
+      name: json['name'] as String? ?? '',
+      preset: AnimationPreset.values.firstWhere(
+        (e) => e.name == json['preset'],
+        orElse: () => AnimationPreset.none,
+      ),
+      durationMs: (json['durationMs'] as num?)?.toInt() ?? 600,
+      startTimeMs: (json['startTimeMs'] as num?)?.toInt() ?? 0,
+      loop: json['loop'] as bool? ?? false,
+      autoPlay: json['autoPlay'] as bool? ?? false,
+      translateX: (json['translateX'] as num?)?.toDouble() ?? 0,
+      translateY: (json['translateY'] as num?)?.toDouble() ?? 0,
+      colorFrom: (json['colorFrom'] as num?)?.toInt() ?? 0xFFFF6666,
+      colorTo: (json['colorTo'] as num?)?.toInt() ?? 0xFF6666FF,
+      targetSvgElementId: json['targetSvgElementId'] as String?,
+      property: hasProperty ? property : null,
+      keyframes: keyframes,
+      pivotX: (json['pivotX'] as num?)?.toDouble(),
+      pivotY: (json['pivotY'] as num?)?.toDouble(),
+    );
+  }
 }

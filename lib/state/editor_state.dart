@@ -5,9 +5,12 @@ import '../models/animation_model.dart';
 import '../models/asset_model.dart';
 import '../models/layer_model.dart';
 import '../models/scene_model.dart';
+import '../models/timeline_engine.dart';
 import '../models/trigger_model.dart';
 
 const _uuid = Uuid();
+
+enum SvgPartHighlightSource { timeline, inspector, svgPicker, canvas }
 
 /// Holds the editor session: current scene, selection, preview mode, history.
 class EditorState {
@@ -15,6 +18,19 @@ class EditorState {
     required this.scene,
     String? selectedLayerId,
     List<String> selectedLayerIds = const [],
+    this.selectedAnimationId,
+    this.selectedKeyframeIndex,
+    this.highlightedSvgLayerId,
+    this.highlightedSvgPartId,
+    this.hoveredSvgLayerId,
+    this.hoveredSvgPartId,
+    this.hoveredKeyframeTrackId,
+    this.hoveredKeyframeIndex,
+    this.svgPartHighlightSource,
+    this.currentFrame = 0,
+    this.playheadMs = 0,
+    this.autoKeyframe = false,
+    this.loopPlayback = true,
     this.previewMode = false,
     this.projectRoot,
     this.sceneFilePath,
@@ -25,6 +41,19 @@ class EditorState {
 
   final SceneModel scene;
   final List<String> selectedLayerIds;
+  final String? selectedAnimationId;
+  final int? selectedKeyframeIndex;
+  final String? highlightedSvgLayerId;
+  final String? highlightedSvgPartId;
+  final String? hoveredSvgLayerId;
+  final String? hoveredSvgPartId;
+  final String? hoveredKeyframeTrackId;
+  final int? hoveredKeyframeIndex;
+  final SvgPartHighlightSource? svgPartHighlightSource;
+  final int currentFrame;
+  final int playheadMs;
+  final bool autoKeyframe;
+  final bool loopPlayback;
   final bool previewMode;
 
   /// Absolute filesystem path of the Flutter project we write assets into.
@@ -54,6 +83,24 @@ class EditorState {
     String? selectedLayerId,
     List<String>? selectedLayerIds,
     bool clearSelection = false,
+    String? selectedAnimationId,
+    bool clearSelectedAnimation = false,
+    int? selectedKeyframeIndex,
+    bool clearSelectedKeyframe = false,
+    String? highlightedSvgLayerId,
+    String? highlightedSvgPartId,
+    String? hoveredSvgLayerId,
+    String? hoveredSvgPartId,
+    String? hoveredKeyframeTrackId,
+    int? hoveredKeyframeIndex,
+    SvgPartHighlightSource? svgPartHighlightSource,
+    bool clearSvgPartHighlight = false,
+    bool clearSvgPartHover = false,
+    bool clearKeyframeHover = false,
+    int? currentFrame,
+    int? playheadMs,
+    bool? autoKeyframe,
+    bool? loopPlayback,
     bool? previewMode,
     String? projectRoot,
     String? sceneFilePath,
@@ -67,9 +114,87 @@ class EditorState {
               (selectedLayerId == null
                   ? this.selectedLayerIds
                   : <String>[selectedLayerId]);
+    final requestedAnimationId = clearSelectedAnimation
+        ? null
+        : (selectedAnimationId ?? this.selectedAnimationId);
+    final nextAnimationId = _validAnimationId(nextScene, requestedAnimationId);
+    final requestedKeyframeIndex = clearSelectedKeyframe
+        ? null
+        : (selectedKeyframeIndex ?? this.selectedKeyframeIndex);
+    final nextKeyframeIndex = _validKeyframeIndex(
+      nextScene,
+      nextAnimationId,
+      requestedKeyframeIndex,
+    );
+
+    var nextHighlightedLayerId = clearSvgPartHighlight
+        ? null
+        : (highlightedSvgLayerId ?? this.highlightedSvgLayerId);
+    var nextHighlightedPartId = clearSvgPartHighlight
+        ? null
+        : (highlightedSvgPartId ?? this.highlightedSvgPartId);
+    var nextHighlightSource = clearSvgPartHighlight
+        ? null
+        : (svgPartHighlightSource ?? this.svgPartHighlightSource);
+    if (nextHighlightedLayerId != null &&
+        nextScene.layerById(nextHighlightedLayerId) == null) {
+      nextHighlightedLayerId = null;
+      nextHighlightedPartId = null;
+      nextHighlightSource = null;
+    }
+    if (requestedAnimationId != null && nextAnimationId == null) {
+      nextHighlightedLayerId = null;
+      nextHighlightedPartId = null;
+      nextHighlightSource = null;
+    }
+
+    var nextHoveredLayerId = clearSvgPartHover
+        ? null
+        : (hoveredSvgLayerId ?? this.hoveredSvgLayerId);
+    var nextHoveredPartId = clearSvgPartHover
+        ? null
+        : (hoveredSvgPartId ?? this.hoveredSvgPartId);
+    var nextHoveredKeyframeTrackId = clearKeyframeHover
+        ? null
+        : (hoveredKeyframeTrackId ?? this.hoveredKeyframeTrackId);
+    var nextHoveredKeyframeIndex = clearKeyframeHover
+        ? null
+        : (hoveredKeyframeIndex ?? this.hoveredKeyframeIndex);
+    if (nextHoveredLayerId != null &&
+        nextScene.layerById(nextHoveredLayerId) == null) {
+      nextHoveredLayerId = null;
+      nextHoveredPartId = null;
+    }
+    if (_validAnimationId(nextScene, nextHoveredKeyframeTrackId) == null ||
+        _validKeyframeIndex(
+              nextScene,
+              nextHoveredKeyframeTrackId,
+              nextHoveredKeyframeIndex,
+            ) ==
+            null) {
+      nextHoveredKeyframeTrackId = null;
+      nextHoveredKeyframeIndex = null;
+    }
+
     return EditorState(
       scene: nextScene,
       selectedLayerIds: _validSelection(nextScene, nextSelection),
+      selectedAnimationId: nextAnimationId,
+      selectedKeyframeIndex: nextKeyframeIndex,
+      highlightedSvgLayerId: nextHighlightedLayerId,
+      highlightedSvgPartId: nextHighlightedPartId,
+      hoveredSvgLayerId: nextHoveredLayerId,
+      hoveredSvgPartId: nextHoveredPartId,
+      hoveredKeyframeTrackId: nextHoveredKeyframeTrackId,
+      hoveredKeyframeIndex: nextHoveredKeyframeIndex,
+      svgPartHighlightSource: nextHighlightSource,
+      currentFrame: (currentFrame ?? this.currentFrame).clamp(
+        0,
+        nextScene.totalFrames,
+      ),
+      playheadMs: playheadMs ?? this.playheadMs,
+      autoKeyframe: autoKeyframe ?? this.autoKeyframe,
+      loopPlayback: loopPlayback ?? this.loopPlayback,
       previewMode: previewMode ?? this.previewMode,
       projectRoot: projectRoot ?? this.projectRoot,
       sceneFilePath: clearSceneFilePath
@@ -82,6 +207,30 @@ class EditorState {
   static List<String> _validSelection(SceneModel scene, Iterable<String> ids) {
     final layerIds = scene.layers.map((l) => l.id).toSet();
     return ids.where(layerIds.contains).toList(growable: false);
+  }
+
+  static String? _validAnimationId(SceneModel scene, String? id) {
+    if (id == null) return null;
+    for (final layer in scene.layers) {
+      if (layer.animations.any((track) => track.id == id)) return id;
+    }
+    return null;
+  }
+
+  static int? _validKeyframeIndex(
+    SceneModel scene,
+    String? animationId,
+    int? index,
+  ) {
+    if (animationId == null || index == null || index < 0) return null;
+    for (final layer in scene.layers) {
+      for (final track in layer.animations) {
+        if (track.id == animationId && index < track.keyframes.length) {
+          return index;
+        }
+      }
+    }
+    return null;
   }
 }
 
@@ -130,6 +279,11 @@ class EditorNotifier extends StateNotifier<EditorState> {
     state = state.copyWith(
       scene: scene,
       clearSelection: true,
+      clearSelectedAnimation: true,
+      clearSelectedKeyframe: true,
+      clearSvgPartHighlight: true,
+      clearSvgPartHover: true,
+      clearKeyframeHover: true,
       sceneFilePath: filePath,
       dirty: false,
     );
@@ -148,6 +302,8 @@ class EditorNotifier extends StateNotifier<EditorState> {
     double? canvasWidth,
     double? canvasHeight,
     int? backgroundColor,
+    double? durationSeconds,
+    int? fps,
   }) {
     _pushHistory();
     state = state.copyWith(
@@ -159,6 +315,8 @@ class EditorNotifier extends StateNotifier<EditorState> {
         canvasWidth: canvasWidth,
         canvasHeight: canvasHeight,
         backgroundColor: backgroundColor,
+        durationSeconds: durationSeconds,
+        fps: fps,
       ),
       dirty: true,
     );
@@ -187,14 +345,144 @@ class EditorNotifier extends StateNotifier<EditorState> {
   }
 
   void togglePreview() {
-    state = state.copyWith(previewMode: !state.previewMode);
+    final next = !state.previewMode;
+    state = state.copyWith(previewMode: next, currentFrame: 0, playheadMs: 0);
+  }
+
+  void setPlayhead(int ms) {
+    final frame = TimelineEngine.msToFrame(ms, state.scene.fps);
+    setCurrentFrame(frame);
+  }
+
+  void setCurrentFrame(int frame) {
+    final next = frame.clamp(0, state.scene.totalFrames).toInt();
+    state = state.copyWith(
+      currentFrame: next,
+      playheadMs: TimelineEngine.frameToMs(next, state.scene.fps),
+    );
+  }
+
+  void goToStart() {
+    setCurrentFrame(0);
+  }
+
+  void goToEnd() {
+    setCurrentFrame(state.scene.totalFrames);
+  }
+
+  void setPlaybackRunning(bool running) {
+    state = state.copyWith(previewMode: running);
+  }
+
+  void stopPlayback() {
+    state = state.copyWith(previewMode: false, currentFrame: 0, playheadMs: 0);
+  }
+
+  void toggleLoopPlayback() {
+    state = state.copyWith(loopPlayback: !state.loopPlayback);
+  }
+
+  int get _sceneDurationMs =>
+      TimelineEngine.frameToMs(state.scene.totalFrames, state.scene.fps);
+
+  int get _currentFrameMs =>
+      TimelineEngine.frameToMs(state.currentFrame, state.scene.fps);
+
+  void toggleAutoKeyframe() {
+    state = state.copyWith(autoKeyframe: !state.autoKeyframe);
+  }
+
+  void setAutoKeyframe(bool enabled) {
+    state = state.copyWith(autoKeyframe: enabled);
   }
 
   // ---- Selection ----
   void selectLayer(String? id) {
-    state = id == null
-        ? state.copyWith(clearSelection: true)
-        : state.copyWith(selectedLayerId: id);
+    if (id == null) {
+      state = state.copyWith(
+        clearSelection: true,
+        clearSelectedAnimation: true,
+        clearSelectedKeyframe: true,
+        clearSvgPartHighlight: true,
+        clearSvgPartHover: true,
+        clearKeyframeHover: true,
+      );
+      return;
+    }
+    final shouldClearSvgPart =
+        state.highlightedSvgLayerId != null &&
+        state.highlightedSvgLayerId != id;
+    state = state.copyWith(
+      selectedLayerId: id,
+      clearSelectedAnimation: shouldClearSvgPart,
+      clearSelectedKeyframe: shouldClearSvgPart,
+      clearSvgPartHighlight: shouldClearSvgPart,
+      clearSvgPartHover: shouldClearSvgPart,
+    );
+  }
+
+  void selectAnimation(String? id) {
+    state = state.copyWith(
+      selectedAnimationId: id,
+      clearSelectedAnimation: id == null,
+      clearSelectedKeyframe: true,
+    );
+  }
+
+  void selectKeyframe({required String animationId, required int index}) {
+    state = state.copyWith(
+      selectedAnimationId: animationId,
+      selectedKeyframeIndex: index,
+    );
+  }
+
+  void clearSelectedKeyframe() {
+    state = state.copyWith(clearSelectedKeyframe: true);
+  }
+
+  void highlightSvgPart({
+    required String layerId,
+    required String partId,
+    required SvgPartHighlightSource source,
+    String? animationId,
+  }) {
+    state = state.copyWith(
+      highlightedSvgLayerId: layerId,
+      highlightedSvgPartId: partId,
+      svgPartHighlightSource: source,
+      selectedAnimationId: animationId,
+      clearSelectedAnimation: animationId == null,
+      clearSelectedKeyframe: true,
+    );
+  }
+
+  void clearSvgPartHighlight({bool clearSelectedAnimation = true}) {
+    state = state.copyWith(
+      clearSvgPartHighlight: true,
+      clearSelectedAnimation: clearSelectedAnimation,
+    );
+  }
+
+  void hoverSvgPart({required String layerId, required String partId}) {
+    state = state.copyWith(
+      hoveredSvgLayerId: layerId,
+      hoveredSvgPartId: partId,
+    );
+  }
+
+  void clearSvgPartHover() {
+    state = state.copyWith(clearSvgPartHover: true);
+  }
+
+  void hoverKeyframe({required String animationId, required int index}) {
+    state = state.copyWith(
+      hoveredKeyframeTrackId: animationId,
+      hoveredKeyframeIndex: index,
+    );
+  }
+
+  void clearKeyframeHover() {
+    state = state.copyWith(clearKeyframeHover: true);
   }
 
   void toggleLayerSelection(String id) {
@@ -219,13 +507,16 @@ class EditorNotifier extends StateNotifier<EditorState> {
   // ---- Layer CRUD ----
   LayerModel addLayer(LayerModel layer) {
     _pushHistory();
-    final layers = [...state.scene.layers, layer];
+    final normalizedLayer = layer.startFrame == 0 && layer.endFrame == 150
+        ? layer.copyWith(endFrame: state.scene.totalFrames)
+        : layer;
+    final layers = [...state.scene.layers, normalizedLayer];
     state = state.copyWith(
       scene: state.scene.copyWith(layers: layers),
-      selectedLayerId: layer.id,
+      selectedLayerId: normalizedLayer.id,
       dirty: true,
     );
-    return layer;
+    return normalizedLayer;
   }
 
   LayerModel addImageLayer({
@@ -324,6 +615,10 @@ class EditorNotifier extends StateNotifier<EditorState> {
 
   void moveSelectedLayers(double dx, double dy) {
     if (state.selectedLayerIds.isEmpty) return;
+    final before = {
+      for (final id in state.selectedLayerIds)
+        if (state.scene.layerById(id) != null) id: state.scene.layerById(id)!,
+    };
     _pushHistory();
     final selected = state.selectedLayerIds.toSet();
     final next = state.scene.layers.map((l) {
@@ -334,6 +629,7 @@ class EditorNotifier extends StateNotifier<EditorState> {
       scene: state.scene.copyWith(layers: next),
       dirty: true,
     );
+    commitCanvasAutoKeyframes(before);
   }
 
   void liveMoveLayers(
@@ -351,6 +647,137 @@ class EditorNotifier extends StateNotifier<EditorState> {
       scene: state.scene.copyWith(layers: next),
       dirty: true,
     );
+  }
+
+  void setLayerPosition(String id, {double? x, double? y}) {
+    final before = state.scene.layerById(id);
+    if (before == null) return;
+    updateLayer(id, (layer) => layer.copyWith(x: x, y: y));
+    final after = state.scene.layerById(id);
+    if (after != null) {
+      _maybeAutoKeyframeLayerChange(before, after, pushHistory: false);
+    }
+  }
+
+  void setLayerSize(String id, {double? width, double? height}) {
+    final before = state.scene.layerById(id);
+    if (before == null) return;
+    updateLayer(id, (layer) => layer.copyWith(width: width, height: height));
+    final after = state.scene.layerById(id);
+    if (after != null) {
+      _maybeAutoKeyframeLayerChange(before, after, pushHistory: false);
+    }
+  }
+
+  void setLayerRotation(String id, double rotation) {
+    final before = state.scene.layerById(id);
+    if (before == null) return;
+    updateLayer(id, (layer) => layer.copyWith(rotation: rotation));
+    final after = state.scene.layerById(id);
+    if (after != null) {
+      _maybeAutoKeyframeLayerChange(before, after, pushHistory: false);
+    }
+  }
+
+  void setLayerOpacity(String id, double opacity) {
+    final before = state.scene.layerById(id);
+    if (before == null) return;
+    updateLayer(id, (layer) => layer.copyWith(opacity: opacity));
+    final after = state.scene.layerById(id);
+    if (after != null) {
+      _maybeAutoKeyframeLayerChange(before, after, pushHistory: false);
+    }
+  }
+
+  void commitCanvasAutoKeyframes(Map<String, LayerModel> beforeById) {
+    if (!state.autoKeyframe || beforeById.isEmpty) return;
+    for (final entry in beforeById.entries) {
+      final after = state.scene.layerById(entry.key);
+      if (after == null) continue;
+      _maybeAutoKeyframeLayerChange(entry.value, after, pushHistory: false);
+    }
+  }
+
+  void _maybeAutoKeyframeLayerChange(
+    LayerModel before,
+    LayerModel after, {
+    required bool pushHistory,
+  }) {
+    if (!state.autoKeyframe || before.locked || !before.visible) return;
+    if (before.x != after.x || before.y != after.y) {
+      upsertPropertyKeyframe(
+        layerId: after.id,
+        property: SvgPartAnimationProperty.position,
+        value: after.x,
+        valueY: after.y,
+        initialValue: before.x,
+        initialValueY: before.y,
+        pushHistory: pushHistory,
+      );
+      pushHistory = false;
+    }
+    if (before.width != after.width || before.height != after.height) {
+      final sx = before.width == 0 ? 1.0 : after.width / before.width;
+      final sy = before.height == 0 ? 1.0 : after.height / before.height;
+      upsertPropertyKeyframe(
+        layerId: after.id,
+        property: SvgPartAnimationProperty.scale,
+        value: sx,
+        valueY: sy,
+        initialValue: 1,
+        initialValueY: 1,
+        pushHistory: pushHistory,
+      );
+      pushHistory = false;
+    }
+    if (before.rotation != after.rotation) {
+      upsertPropertyKeyframe(
+        layerId: after.id,
+        property: SvgPartAnimationProperty.rotation,
+        value: after.rotation * 180 / 3.141592653589793,
+        initialValue: before.rotation * 180 / 3.141592653589793,
+        pushHistory: pushHistory,
+      );
+      pushHistory = false;
+    }
+    if (before.opacity != after.opacity) {
+      upsertPropertyKeyframe(
+        layerId: after.id,
+        property: SvgPartAnimationProperty.opacity,
+        value: after.opacity,
+        initialValue: before.opacity,
+        pushHistory: pushHistory,
+      );
+    }
+  }
+
+  ({double x, double? y}) _layerPropertyValue(
+    LayerModel layer,
+    SvgPartAnimationProperty property,
+  ) {
+    switch (property) {
+      case SvgPartAnimationProperty.position:
+        return (x: layer.x, y: layer.y);
+      case SvgPartAnimationProperty.scale:
+        return (x: layer.scaleX, y: layer.scaleY);
+      case SvgPartAnimationProperty.rotation:
+        return (x: layer.rotation * 180 / 3.141592653589793, y: null);
+      case SvgPartAnimationProperty.opacity:
+        return (x: layer.opacity, y: null);
+      case SvgPartAnimationProperty.anchor:
+        return (
+          x: layer.anchorX ?? layer.width / 2,
+          y: layer.anchorY ?? layer.height / 2,
+        );
+      case SvgPartAnimationProperty.translateX:
+        return (x: 0, y: null);
+      case SvgPartAnimationProperty.translateY:
+        return (x: 0, y: null);
+      case SvgPartAnimationProperty.scaleX:
+        return (x: layer.scaleX, y: null);
+      case SvgPartAnimationProperty.scaleY:
+        return (x: layer.scaleY, y: null);
+    }
   }
 
   /// Commit a drag — snapshots current state so a single undo reverts it.
@@ -504,6 +931,14 @@ class EditorNotifier extends StateNotifier<EditorState> {
   }
 
   // ---- Animations ----
+  static const editableAnimationProperties = <SvgPartAnimationProperty>[
+    SvgPartAnimationProperty.position,
+    SvgPartAnimationProperty.scale,
+    SvgPartAnimationProperty.rotation,
+    SvgPartAnimationProperty.opacity,
+    SvgPartAnimationProperty.anchor,
+  ];
+
   AnimationTrack addAnimation(
     String layerId,
     AnimationPreset preset, {
@@ -523,6 +958,85 @@ class EditorNotifier extends StateNotifier<EditorState> {
     return track;
   }
 
+  AnimationTrack addLayerPropertyAnimation({
+    required String layerId,
+    required SvgPartAnimationProperty property,
+    String? name,
+  }) {
+    final layer = state.scene.layerById(layerId);
+    if (layer == null) {
+      return AnimationTrack(
+        id: _uuid.v4(),
+        name: name ?? property.label,
+        preset: AnimationPreset.none,
+      );
+    }
+    final duration = _sceneDurationMs;
+    final initial = _layerPropertyValue(layer, property);
+    final track = AnimationTrack(
+      id: _uuid.v4(),
+      name: name ?? property.label,
+      preset: AnimationPreset.none,
+      durationMs: duration,
+      autoPlay: true,
+      property: property,
+      keyframes: [
+        AnimationKeyframe(timeMs: 0, value: initial.x, valueY: initial.y),
+        AnimationKeyframe(
+          timeMs: duration,
+          value: initial.x,
+          valueY: initial.y,
+        ),
+      ],
+    );
+    updateLayer(layerId, (l) {
+      return l.copyWith(animations: [...l.animations, track]);
+    });
+    state = state.copyWith(selectedAnimationId: track.id);
+    return track;
+  }
+
+  AnimationTrack addSvgPartAnimation({
+    required String layerId,
+    required String partId,
+    required SvgPartAnimationProperty property,
+    String? name,
+    double? pivotX,
+    double? pivotY,
+  }) {
+    final duration = _sceneDurationMs;
+    final base = property == SvgPartAnimationProperty.scale
+        ? 1.0
+        : property.defaultValue;
+    final y = property.isVector ? base : null;
+    final track = AnimationTrack(
+      id: _uuid.v4(),
+      name: name ?? '$partId · ${property.label}',
+      preset: AnimationPreset.none,
+      durationMs: duration,
+      autoPlay: true,
+      targetSvgElementId: partId,
+      property: property,
+      pivotX: pivotX,
+      pivotY: pivotY,
+      keyframes: [
+        AnimationKeyframe(timeMs: 0, value: base, valueY: y),
+        AnimationKeyframe(timeMs: duration, value: base, valueY: y),
+      ],
+    );
+    updateLayer(layerId, (l) {
+      return l.copyWith(animations: [...l.animations, track]);
+    });
+    state = state.copyWith(selectedAnimationId: track.id);
+    highlightSvgPart(
+      layerId: layerId,
+      partId: partId,
+      source: SvgPartHighlightSource.inspector,
+      animationId: track.id,
+    );
+    return track;
+  }
+
   void updateAnimation(
     String layerId,
     String trackId,
@@ -538,6 +1052,220 @@ class EditorNotifier extends StateNotifier<EditorState> {
     }, pushHistory: pushHistory);
   }
 
+  void upsertKeyframe({
+    required String layerId,
+    required String trackId,
+    required int timeMs,
+    required double value,
+    double? valueY,
+    AnimationKeyframeEasing easing = AnimationKeyframeEasing.linear,
+    bool pushHistory = true,
+  }) {
+    var selectedIndex = -1;
+    updateAnimation(layerId, trackId, (track) {
+      final frames = [...track.keyframes];
+      final idx = frames.indexWhere((f) => f.timeMs == timeMs);
+      final frame = AnimationKeyframe(
+        timeMs: timeMs,
+        value: value,
+        valueY: valueY,
+        easing: idx >= 0 ? frames[idx].easing : easing,
+      );
+      if (idx >= 0) {
+        frames[idx] = frame;
+      } else {
+        frames.add(frame);
+      }
+      frames.sort((a, b) => a.timeMs.compareTo(b.timeMs));
+      selectedIndex = frames.indexWhere((f) => f.timeMs == timeMs);
+      return track.copyWith(keyframes: frames);
+    }, pushHistory: pushHistory);
+    state = state.copyWith(
+      selectedAnimationId: trackId,
+      selectedKeyframeIndex: selectedIndex < 0 ? null : selectedIndex,
+    );
+  }
+
+  void upsertPropertyKeyframe({
+    required String layerId,
+    required SvgPartAnimationProperty property,
+    required double value,
+    double? valueY,
+    String? targetSvgElementId,
+    String? name,
+    double? initialValue,
+    double? initialValueY,
+    bool pushHistory = true,
+  }) {
+    final layer = state.scene.layerById(layerId);
+    if (layer == null) return;
+    var track = layer.animations.firstWhere(
+      (a) =>
+          a.property == property && a.targetSvgElementId == targetSvgElementId,
+      orElse: () =>
+          AnimationTrack(id: '', name: '', preset: AnimationPreset.none),
+    );
+    if (track.id.isEmpty) {
+      final base = initialValue ?? property.defaultValue;
+      track = AnimationTrack(
+        id: _uuid.v4(),
+        name: name ?? property.label,
+        preset: AnimationPreset.none,
+        durationMs: _sceneDurationMs,
+        autoPlay: true,
+        targetSvgElementId: targetSvgElementId,
+        property: property,
+        keyframes: [
+          AnimationKeyframe(timeMs: 0, value: base, valueY: initialValueY),
+        ],
+      );
+      updateLayer(
+        layerId,
+        (l) => l.copyWith(animations: [...l.animations, track]),
+        pushHistory: pushHistory,
+      );
+      pushHistory = false;
+    }
+    upsertKeyframe(
+      layerId: layerId,
+      trackId: track.id,
+      timeMs: _currentFrameMs,
+      value: value,
+      valueY: valueY,
+      pushHistory: pushHistory,
+    );
+  }
+
+  bool hasPropertyKeyframeAtCurrentFrame(
+    LayerModel layer,
+    SvgPartAnimationProperty property, {
+    String? targetSvgElementId,
+  }) {
+    final track = TimelineEngine.findPropertyTrack(
+      layer,
+      property,
+      targetSvgElementId: targetSvgElementId,
+    );
+    if (track == null) return false;
+    return TimelineEngine.hasKeyframeAtFrame(
+      track,
+      state.currentFrame,
+      state.scene.fps,
+    );
+  }
+
+  void togglePropertyKeyframeAtCurrentFrame({
+    required String layerId,
+    required SvgPartAnimationProperty property,
+    double? value,
+    double? valueY,
+    String? targetSvgElementId,
+  }) {
+    final layer = state.scene.layerById(layerId);
+    if (layer == null) return;
+    final track = TimelineEngine.findPropertyTrack(
+      layer,
+      property,
+      targetSvgElementId: targetSvgElementId,
+    );
+    if (track != null &&
+        TimelineEngine.hasKeyframeAtFrame(
+          track,
+          state.currentFrame,
+          state.scene.fps,
+        )) {
+      deleteKeyframeAtCurrentFrame(
+        layerId: layerId,
+        property: property,
+        targetSvgElementId: targetSvgElementId,
+      );
+      return;
+    }
+    final current = value == null
+        ? TimelineEngine.layerPropertyValue(
+            state.scene,
+            layer,
+            property,
+            state.currentFrame,
+            targetSvgElementId: targetSvgElementId,
+          )
+        : TimelinePropertyValue(value, valueY);
+    final initial = TimelineEngine.defaultLayerPropertyValue(layer, property);
+    upsertPropertyKeyframe(
+      layerId: layerId,
+      property: property,
+      targetSvgElementId: targetSvgElementId,
+      value: current.x,
+      valueY: property.isVector ? (current.y ?? current.x) : null,
+      initialValue: initial.x,
+      initialValueY: initial.y,
+    );
+  }
+
+  void deleteKeyframeAtCurrentFrame({
+    required String layerId,
+    required SvgPartAnimationProperty property,
+    String? targetSvgElementId,
+  }) {
+    final layer = state.scene.layerById(layerId);
+    if (layer == null) return;
+    final track = TimelineEngine.findPropertyTrack(
+      layer,
+      property,
+      targetSvgElementId: targetSvgElementId,
+    );
+    if (track == null) return;
+    final localFrame =
+        state.currentFrame -
+        TimelineEngine.trackStartFrame(track, state.scene.fps);
+    final localMs = TimelineEngine.localFrameToMs(localFrame, state.scene.fps);
+    updateAnimation(layerId, track.id, (track) {
+      return track.copyWith(
+        keyframes: track.keyframes
+            .where((keyframe) => keyframe.timeMs != localMs)
+            .toList(),
+      );
+    });
+    state = state.copyWith(clearSelectedKeyframe: true);
+  }
+
+  void moveKeyframe({
+    required String layerId,
+    required String trackId,
+    required int keyframeIndex,
+    required int globalFrame,
+    bool pushHistory = true,
+  }) {
+    final layer = state.scene.layerById(layerId);
+    if (layer == null) return;
+    final track = layer.animations.firstWhere(
+      (animation) => animation.id == trackId,
+      orElse: () =>
+          AnimationTrack(id: '', name: '', preset: AnimationPreset.none),
+    );
+    if (track.id.isEmpty || keyframeIndex < 0) return;
+    final trackStart = TimelineEngine.trackStartFrame(track, state.scene.fps);
+    final localFrame = (globalFrame - trackStart).clamp(
+      0,
+      TimelineEngine.trackDurationFrames(track, state.scene.fps),
+    );
+    final localMs = TimelineEngine.localFrameToMs(localFrame, state.scene.fps);
+    var selectedIndex = -1;
+    updateAnimation(layerId, trackId, (track) {
+      if (keyframeIndex >= track.keyframes.length) return track;
+      final frames = [...track.keyframes];
+      final moved = frames[keyframeIndex].copyWith(timeMs: localMs);
+      frames[keyframeIndex] = moved;
+      frames.sort((a, b) => a.timeMs.compareTo(b.timeMs));
+      selectedIndex = frames.indexOf(moved);
+      return track.copyWith(keyframes: frames);
+    }, pushHistory: pushHistory);
+    state = state.copyWith(
+      selectedAnimationId: trackId,
+      selectedKeyframeIndex: selectedIndex < 0 ? null : selectedIndex,
+    );
+  }
+
   void deleteAnimation(String layerId, String trackId) {
     updateLayer(layerId, (l) {
       return l.copyWith(
@@ -548,6 +1276,14 @@ class EditorNotifier extends StateNotifier<EditorState> {
         .where((t) => !(t.targetLayerId == layerId && t.animationId == trackId))
         .toList();
     state = state.copyWith(scene: state.scene.copyWith(triggers: triggers));
+    if (state.selectedAnimationId == trackId) {
+      state = state.copyWith(
+        clearSelectedAnimation: true,
+        clearSelectedKeyframe: true,
+        clearSvgPartHighlight: true,
+        clearKeyframeHover: true,
+      );
+    }
   }
 
   // ---- Triggers ----
