@@ -40,16 +40,63 @@ class _TimelinePanelState extends ConsumerState<TimelinePanel> {
   int _playheadMs = 0;
 
   final ScrollController _hScroll = ScrollController();
-  final ScrollController _vScroll = ScrollController();
+  final ScrollController _labelsVScroll = ScrollController();
+  final ScrollController _tracksVScroll = ScrollController();
+  bool _syncingVerticalScroll = false;
 
   bool _previewMode = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _labelsVScroll.addListener(_syncLabelsToTracks);
+    _tracksVScroll.addListener(_syncTracksToLabels);
+  }
 
   @override
   void dispose() {
     _playheadTimer?.cancel();
     _hScroll.dispose();
-    _vScroll.dispose();
+    _labelsVScroll
+      ..removeListener(_syncLabelsToTracks)
+      ..dispose();
+    _tracksVScroll
+      ..removeListener(_syncTracksToLabels)
+      ..dispose();
     super.dispose();
+  }
+
+  void _syncLabelsToTracks() {
+    _syncVerticalScroll(from: _labelsVScroll, to: _tracksVScroll);
+  }
+
+  void _syncTracksToLabels() {
+    _syncVerticalScroll(from: _tracksVScroll, to: _labelsVScroll);
+  }
+
+  void _syncVerticalScroll({
+    required ScrollController from,
+    required ScrollController to,
+  }) {
+    if (_syncingVerticalScroll || !from.hasClients || !to.hasClients) {
+      return;
+    }
+    final target = from.offset.clamp(
+      to.position.minScrollExtent,
+      to.position.maxScrollExtent,
+    );
+    if ((to.offset - target).abs() < 0.5) return;
+    _syncingVerticalScroll = true;
+    to.jumpTo(target);
+    _syncingVerticalScroll = false;
+  }
+
+  void _jumpVerticalBy(double delta) {
+    if (!_tracksVScroll.hasClients) return;
+    final pos = _tracksVScroll.position;
+    _tracksVScroll.jumpTo(
+      (pos.pixels + delta).clamp(pos.minScrollExtent, pos.maxScrollExtent),
+    );
   }
 
   void _startPlayhead() {
@@ -118,6 +165,7 @@ class _TimelinePanelState extends ConsumerState<TimelinePanel> {
 
     final perLayerRows = [for (final l in layers) _rowsFor(l)];
     final layerHeights = [for (final r in perLayerRows) _rowHeightFor(r)];
+    final rowTops = _rowTops(layerHeights);
     final totalRowsHeight = layerHeights.fold<double>(0, (a, b) => a + b) + 20;
 
     var totalMs = 4000;
@@ -181,14 +229,8 @@ class _TimelinePanelState extends ConsumerState<TimelinePanel> {
                           ),
                         );
                       }
-                      if (dy != 0 && _vScroll.hasClients) {
-                        final pos = _vScroll.position;
-                        _vScroll.jumpTo(
-                          (pos.pixels - dy).clamp(
-                            pos.minScrollExtent,
-                            pos.maxScrollExtent,
-                          ),
-                        );
+                      if (dy != 0) {
+                        _jumpVerticalBy(-dy);
                       }
                     },
                     onPointerPanZoomEnd: (_) {
@@ -207,11 +249,11 @@ class _TimelinePanelState extends ConsumerState<TimelinePanel> {
                               _buildRuler(totalMs, totalWidth, cs),
                               Expanded(
                                 child: Scrollbar(
-                                  controller: _vScroll,
+                                  controller: _tracksVScroll,
                                   thumbVisibility: true,
                                   notificationPredicate: (n) => n.depth == 1,
                                   child: SingleChildScrollView(
-                                    controller: _vScroll,
+                                    controller: _tracksVScroll,
                                     scrollDirection: Axis.vertical,
                                     child: SizedBox(
                                       width: totalWidth,
@@ -226,7 +268,7 @@ class _TimelinePanelState extends ConsumerState<TimelinePanel> {
                                             painter: _GridPainter(
                                               pxPerMs: _pxPerMs,
                                               totalMs: totalMs,
-                                              rowTops: _rowTops(layerHeights),
+                                              rowTops: rowTops,
                                               color: cs.outlineVariant
                                                   .withValues(alpha: 0.35),
                                             ),
@@ -240,7 +282,7 @@ class _TimelinePanelState extends ConsumerState<TimelinePanel> {
                                               context,
                                               layers[i],
                                               perLayerRows[i],
-                                              _rowTops(layerHeights)[i],
+                                              rowTops[i],
                                               cs,
                                             ),
                                           if (state.previewMode)
@@ -378,7 +420,7 @@ class _TimelinePanelState extends ConsumerState<TimelinePanel> {
           ),
           Expanded(
             child: SingleChildScrollView(
-              controller: _vScroll,
+              controller: _labelsVScroll,
               scrollDirection: Axis.vertical,
               child: Column(
                 children: [
@@ -426,6 +468,7 @@ class _TimelinePanelState extends ConsumerState<TimelinePanel> {
                         ],
                       ),
                     ),
+                  const SizedBox(height: 20),
                 ],
               ),
             ),
@@ -574,6 +617,7 @@ class _AnimationBarState extends ConsumerState<_AnimationBar> {
                         widget.layerId,
                         a.id,
                         (t) => t.copyWith(startTimeMs: next),
+                        pushHistory: false,
                       );
                 },
                 onPanEnd: (_) {
@@ -651,6 +695,7 @@ class _AnimationBarState extends ConsumerState<_AnimationBar> {
                         widget.layerId,
                         a.id,
                         (t) => t.copyWith(durationMs: next),
+                        pushHistory: false,
                       );
                 },
                 onPanEnd: (_) => _durationAtDragStart = null,

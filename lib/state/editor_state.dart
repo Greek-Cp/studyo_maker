@@ -91,7 +91,9 @@ class EditorNotifier extends StateNotifier<EditorState> {
   // ---- History (undo/redo) ----
   final List<SceneModel> _undo = [];
   final List<SceneModel> _redo = [];
+  final List<LayerModel> _clipboard = [];
   static const int _historyLimit = 50;
+  int _pasteCount = 0;
 
   void _pushHistory() {
     _undo.add(state.scene);
@@ -101,6 +103,7 @@ class EditorNotifier extends StateNotifier<EditorState> {
 
   bool get canUndo => _undo.isNotEmpty;
   bool get canRedo => _redo.isNotEmpty;
+  bool get hasClipboard => _clipboard.isNotEmpty;
 
   void undo() {
     if (_undo.isEmpty) return;
@@ -324,7 +327,7 @@ class EditorNotifier extends StateNotifier<EditorState> {
     _pushHistory();
     final selected = state.selectedLayerIds.toSet();
     final next = state.scene.layers.map((l) {
-      if (!selected.contains(l.id) || l.locked) return l;
+      if (!selected.contains(l.id) || l.locked || !l.visible) return l;
       return l.copyWith(x: l.x + dx, y: l.y + dy);
     }).toList();
     state = state.copyWith(
@@ -341,7 +344,7 @@ class EditorNotifier extends StateNotifier<EditorState> {
     if (startPositions.isEmpty) return;
     final next = state.scene.layers.map((l) {
       final start = startPositions[l.id];
-      if (start == null || l.locked) return l;
+      if (start == null || l.locked || !l.visible) return l;
       return l.copyWith(x: start.x + dx, y: start.y + dy);
     }).toList();
     state = state.copyWith(
@@ -417,6 +420,41 @@ class EditorNotifier extends StateNotifier<EditorState> {
         name: '${src.name} copy',
         x: src.x + 16,
         y: src.y + 16,
+      );
+    }).toList();
+    state = state.copyWith(
+      scene: state.scene.copyWith(layers: [...state.scene.layers, ...clones]),
+      selectedLayerIds: cloneIds,
+      dirty: true,
+    );
+  }
+
+  void copySelectedLayers() {
+    copyLayers(state.selectedLayerIds);
+  }
+
+  void copyLayers(Iterable<String> ids) {
+    final toCopy = ids.toSet();
+    _clipboard
+      ..clear()
+      ..addAll(state.scene.layers.where((l) => toCopy.contains(l.id)));
+    _pasteCount = 0;
+  }
+
+  void pasteClipboard() {
+    if (_clipboard.isEmpty) return;
+    _pushHistory();
+    _pasteCount += 1;
+    final offset = 16.0 * _pasteCount;
+    final cloneIds = <String>[];
+    final clones = _clipboard.map((src) {
+      final id = _uuid.v4();
+      cloneIds.add(id);
+      return src.copyWith(
+        id: id,
+        name: '${src.name} copy',
+        x: src.x + offset,
+        y: src.y + offset,
       );
     }).toList();
     state = state.copyWith(

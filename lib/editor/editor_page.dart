@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../services/asset_service.dart';
@@ -28,8 +29,16 @@ class _EditorPageState extends ConsumerState<EditorPage> {
   final _sceneIo = const SceneIoService();
   final _assetService = AssetService();
   late final _exporter = ExportService(assetService: _assetService);
+  final _editorFocus = FocusNode();
 
   bool _timelineVisible = true;
+  bool _allowPop = false;
+
+  @override
+  void dispose() {
+    _editorFocus.dispose();
+    super.dispose();
+  }
 
   Future<void> _openScene() async {
     try {
@@ -51,7 +60,8 @@ class _EditorPageState extends ConsumerState<EditorPage> {
       var path = state.sceneFilePath;
       if (saveAs || path == null) {
         path = await _sceneIo.pickSaveLocation(
-            suggestedName: '${state.scene.name}.json');
+          suggestedName: '${state.scene.name}.json',
+        );
         if (path == null) return;
       }
       await _sceneIo.save(state.scene, path);
@@ -85,7 +95,8 @@ class _EditorPageState extends ConsumerState<EditorPage> {
         projectRoot: state.projectRoot!,
       );
       _snack(
-          'Exported ${result.files.length} files. Run "flutter pub get" in the target project.');
+        'Exported ${result.files.length} files. Run "flutter pub get" in the target project.',
+      );
     } catch (e) {
       _errorDialog('Export failed', '$e');
     }
@@ -109,6 +120,80 @@ class _EditorPageState extends ConsumerState<EditorPage> {
     await CodePreviewDialog.show(context);
   }
 
+  Future<void> _requestLeaveEditor() async {
+    if (_allowPop) {
+      Navigator.of(context).maybePop();
+      return;
+    }
+
+    final dirty = ref.read(editorProvider).dirty;
+    if (!dirty) {
+      Navigator.of(context).maybePop();
+      return;
+    }
+
+    final leave = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Leave editor?'),
+        content: const Text(
+          'This scene has unsaved changes. Leaving now will discard them.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(false),
+            child: const Text('Stay'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(context).pop(true),
+            child: const Text('Leave'),
+          ),
+        ],
+      ),
+    );
+    if (leave != true || !mounted) return;
+    setState(() => _allowPop = true);
+    Navigator.of(context).pop();
+  }
+
+  KeyEventResult _handleEditorShortcut(KeyEvent event) {
+    if (event is! KeyDownEvent && event is! KeyRepeatEvent) {
+      return KeyEventResult.ignored;
+    }
+
+    final meta =
+        HardwareKeyboard.instance.isMetaPressed ||
+        HardwareKeyboard.instance.isControlPressed;
+    if (!meta) return KeyEventResult.ignored;
+
+    final notifier = ref.read(editorProvider.notifier);
+    final state = ref.read(editorProvider);
+
+    if (event.logicalKey == LogicalKeyboardKey.keyZ) {
+      if (HardwareKeyboard.instance.isShiftPressed) {
+        notifier.redo();
+      } else {
+        notifier.undo();
+      }
+      return KeyEventResult.handled;
+    }
+    if (event.logicalKey == LogicalKeyboardKey.keyD &&
+        state.selectedLayerIds.isNotEmpty) {
+      notifier.duplicateSelectedLayers();
+      return KeyEventResult.handled;
+    }
+    if (event.logicalKey == LogicalKeyboardKey.keyC &&
+        state.selectedLayerIds.isNotEmpty) {
+      notifier.copySelectedLayers();
+      return KeyEventResult.handled;
+    }
+    if (event.logicalKey == LogicalKeyboardKey.keyV && notifier.hasClipboard) {
+      notifier.pasteClipboard();
+      return KeyEventResult.handled;
+    }
+    return KeyEventResult.ignored;
+  }
+
   void _snack(String msg) {
     if (!mounted) return;
     ScaffoldMessenger.of(context).hideCurrentSnackBar();
@@ -123,9 +208,7 @@ class _EditorPageState extends ConsumerState<EditorPage> {
       context: context,
       builder: (context) => AlertDialog(
         title: Text(title),
-        content: SingleChildScrollView(
-          child: SelectableText(message),
-        ),
+        content: SingleChildScrollView(child: SelectableText(message)),
         actions: [
           TextButton(
             onPressed: () => Navigator.of(context).pop(),
@@ -139,112 +222,139 @@ class _EditorPageState extends ConsumerState<EditorPage> {
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
-    return Scaffold(
-      body: Column(
-        children: [
-          EditorToolbar(
-            onOpen: _openScene,
-            onSave: () => _saveScene(),
-            onSaveAs: () => _saveScene(saveAs: true),
-            onExport: _export,
-            onPickProjectFolder: _pickProjectFolder,
-            onPreviewCode: _previewCode,
+    final dirty = ref.watch(editorProvider.select((state) => state.dirty));
+    return PopScope(
+      canPop: _allowPop || !dirty,
+      onPopInvokedWithResult: (didPop, result) async {
+        if (didPop) return;
+        await _requestLeaveEditor();
+      },
+      child: Scaffold(
+        body: Focus(
+          focusNode: _editorFocus,
+          autofocus: true,
+          onKeyEvent: (node, event) => _handleEditorShortcut(event),
+          child: Column(
+            children: [
+              EditorToolbar(
+                onBack: _requestLeaveEditor,
+                onOpen: _openScene,
+                onSave: () => _saveScene(),
+                onSaveAs: () => _saveScene(saveAs: true),
+                onExport: _export,
+                onPickProjectFolder: _pickProjectFolder,
+                onPreviewCode: _previewCode,
+              ),
+              Expanded(
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    _panel(
+                      width: 260,
+                      child: const Column(
+                        children: [
+                          Expanded(child: LayersPanel()),
+                          Divider(height: 1),
+                          Expanded(child: AssetsPanel()),
+                        ],
+                      ),
+                    ),
+                    // Canvas + optional timeline.
+                    Expanded(
+                      child: Column(
+                        children: [
+                          const Expanded(child: EditorCanvas()),
+                          if (_timelineVisible)
+                            SizedBox(
+                              height: 200,
+                              child: Stack(
+                                children: [
+                                  const Positioned.fill(child: TimelinePanel()),
+                                  Positioned(
+                                    top: 2,
+                                    right: 6,
+                                    child: IconButton(
+                                      tooltip: 'Hide timeline',
+                                      iconSize: 14,
+                                      visualDensity: VisualDensity.compact,
+                                      padding: EdgeInsets.zero,
+                                      constraints: const BoxConstraints(
+                                        minWidth: 22,
+                                        minHeight: 22,
+                                      ),
+                                      onPressed: () => setState(
+                                        () => _timelineVisible = false,
+                                      ),
+                                      icon: const Icon(
+                                        Icons.keyboard_arrow_down,
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            )
+                          else
+                            Container(
+                              height: 24,
+                              decoration: BoxDecoration(
+                                color: cs.surfaceContainer,
+                                border: Border(
+                                  top: BorderSide(color: cs.outlineVariant),
+                                ),
+                              ),
+                              child: Row(
+                                children: [
+                                  const SizedBox(width: 8),
+                                  Icon(
+                                    Icons.timeline,
+                                    size: 12,
+                                    color: cs.onSurface,
+                                  ),
+                                  const SizedBox(width: 6),
+                                  Text(
+                                    'Timeline hidden',
+                                    style: TextStyle(
+                                      fontSize: 11,
+                                      color: cs.onSurface.withValues(
+                                        alpha: 0.6,
+                                      ),
+                                    ),
+                                  ),
+                                  const Spacer(),
+                                  TextButton.icon(
+                                    icon: const Icon(
+                                      Icons.keyboard_arrow_up,
+                                      size: 14,
+                                    ),
+                                    label: const Text('Show'),
+                                    style: TextButton.styleFrom(
+                                      textStyle: const TextStyle(fontSize: 11),
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 8,
+                                        vertical: 0,
+                                      ),
+                                    ),
+                                    onPressed: () =>
+                                        setState(() => _timelineVisible = true),
+                                  ),
+                                  const SizedBox(width: 4),
+                                ],
+                              ),
+                            ),
+                        ],
+                      ),
+                    ),
+                    _panel(
+                      width: 300,
+                      leftBorder: true,
+                      child: const InspectorPanel(),
+                    ),
+                  ],
+                ),
+              ),
+            ],
           ),
-          Expanded(
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                _panel(
-                  width: 260,
-                  child: const Column(
-                    children: [
-                      Expanded(child: LayersPanel()),
-                      Divider(height: 1),
-                      Expanded(child: AssetsPanel()),
-                    ],
-                  ),
-                ),
-                // Canvas + optional timeline.
-                Expanded(
-                  child: Column(
-                    children: [
-                      const Expanded(child: EditorCanvas()),
-                      if (_timelineVisible)
-                        SizedBox(
-                          height: 200,
-                          child: Stack(
-                            children: [
-                              const Positioned.fill(child: TimelinePanel()),
-                              Positioned(
-                                top: 2,
-                                right: 6,
-                                child: IconButton(
-                                  tooltip: 'Hide timeline',
-                                  iconSize: 14,
-                                  visualDensity: VisualDensity.compact,
-                                  padding: EdgeInsets.zero,
-                                  constraints: const BoxConstraints(
-                                      minWidth: 22, minHeight: 22),
-                                  onPressed: () => setState(
-                                      () => _timelineVisible = false),
-                                  icon: const Icon(
-                                      Icons.keyboard_arrow_down),
-                                ),
-                              ),
-                            ],
-                          ),
-                        )
-                      else
-                        Container(
-                          height: 24,
-                          decoration: BoxDecoration(
-                            color: cs.surfaceContainer,
-                            border: Border(
-                                top: BorderSide(color: cs.outlineVariant)),
-                          ),
-                          child: Row(
-                            children: [
-                              const SizedBox(width: 8),
-                              Icon(Icons.timeline,
-                                  size: 12, color: cs.onSurface),
-                              const SizedBox(width: 6),
-                              Text(
-                                'Timeline hidden',
-                                style: TextStyle(
-                                  fontSize: 11,
-                                  color: cs.onSurface
-                                      .withValues(alpha: 0.6),
-                                ),
-                              ),
-                              const Spacer(),
-                              TextButton.icon(
-                                icon: const Icon(Icons.keyboard_arrow_up,
-                                    size: 14),
-                                label: const Text('Show'),
-                                style: TextButton.styleFrom(
-                                  textStyle: const TextStyle(fontSize: 11),
-                                  padding: const EdgeInsets.symmetric(
-                                      horizontal: 8, vertical: 0),
-                                ),
-                                onPressed: () => setState(
-                                    () => _timelineVisible = true),
-                              ),
-                              const SizedBox(width: 4),
-                            ],
-                          ),
-                        ),
-                    ],
-                  ),
-                ),
-                _panel(
-                  width: 300,
-                  leftBorder: true,
-                  child: const InspectorPanel(),
-                ),
-              ],
-            ),
-          ),
-        ],
+        ),
       ),
     );
   }

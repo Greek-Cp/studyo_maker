@@ -133,6 +133,7 @@ class _CanvasEditorWidgetState extends State<CanvasEditorWidget> {
                             });
                           },
                           editingEnabled: !widget.editorState.previewMode,
+                          onFocusRequested: widget.focusNode.requestFocus,
                         ),
                       ),
                       Positioned(
@@ -262,6 +263,9 @@ class _SceneContent extends StatelessWidget {
             width: artboard.width,
             height: artboard.height,
             child: SceneRenderer(
+              key: ValueKey(
+                'scene-renderer-preview-${editorState.previewMode}',
+              ),
               scene: editorState.scene,
               resolver: SceneAssetResolver(
                 projectRoot: editorState.projectRoot,

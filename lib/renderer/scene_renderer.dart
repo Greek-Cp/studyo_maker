@@ -98,14 +98,20 @@ class _SceneRendererState extends State<SceneRenderer>
   void initState() {
     super.initState();
     _syncControllers();
-    _fireAppearTriggers();
+    _restartPlayback();
   }
 
   @override
   void didUpdateWidget(covariant SceneRenderer oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.scene != widget.scene) {
+    final sceneChanged = oldWidget.scene != widget.scene;
+    final playbackModeChanged =
+        oldWidget.playAllAutoPlay != widget.playAllAutoPlay;
+    if (sceneChanged) {
       _syncControllers();
+    }
+    if (sceneChanged || playbackModeChanged) {
+      _restartPlayback();
     }
     final prev = _lastSignals;
     final curr = widget.externalSignals;
@@ -124,10 +130,7 @@ class _SceneRendererState extends State<SceneRenderer>
 
   @override
   void dispose() {
-    for (final t in _autoPlayTimers) {
-      t.cancel();
-    }
-    _autoPlayTimers.clear();
+    _cancelAutoPlayTimers();
     for (final c in _controllers.values) {
       c.dispose();
     }
@@ -136,6 +139,13 @@ class _SceneRendererState extends State<SceneRenderer>
   }
 
   String _key(String layerId, String animId) => '$layerId::$animId';
+
+  void _cancelAutoPlayTimers() {
+    for (final t in _autoPlayTimers) {
+      t.cancel();
+    }
+    _autoPlayTimers.clear();
+  }
 
   void _syncControllers() {
     final needed = <String>{};
@@ -158,27 +168,46 @@ class _SceneRendererState extends State<SceneRenderer>
         if (existing == null) {
           final ctrl = AnimationController(vsync: this, duration: dur);
           _controllers[k] = ctrl;
-          if (widget.playAllAutoPlay && a.autoPlay) {
-            final trackRef = a;
-            void start() {
-              if (!mounted) return;
-              if (trackRef.loop) {
-                ctrl.repeat();
-              } else {
-                ctrl.forward(from: 0);
-              }
-            }
-
-            if (a.startTimeMs <= 0) {
-              start();
-            } else {
-              _autoPlayTimers.add(
-                Timer(Duration(milliseconds: a.startTimeMs), start),
-              );
-            }
-          }
         } else if (existing.duration != dur) {
           existing.duration = dur;
+        }
+      }
+    }
+  }
+
+  void _restartPlayback() {
+    _cancelAutoPlayTimers();
+    for (final ctrl in _controllers.values) {
+      ctrl.stop();
+      ctrl.reset();
+    }
+    if (!widget.playAllAutoPlay) return;
+    _scheduleAutoPlayTracks();
+    _fireAppearTriggers();
+  }
+
+  void _scheduleAutoPlayTracks() {
+    for (final layer in widget.scene.layers) {
+      for (final track in layer.animations) {
+        if (!track.autoPlay) continue;
+        final ctrl = _controllers[_key(layer.id, track.id)];
+        if (ctrl == null) continue;
+
+        void start() {
+          if (!mounted) return;
+          if (track.loop) {
+            ctrl.repeat();
+          } else {
+            ctrl.forward(from: 0);
+          }
+        }
+
+        if (track.startTimeMs <= 0) {
+          start();
+        } else {
+          _autoPlayTimers.add(
+            Timer(Duration(milliseconds: track.startTimeMs), start),
+          );
         }
       }
     }

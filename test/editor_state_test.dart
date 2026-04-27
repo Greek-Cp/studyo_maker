@@ -48,6 +48,47 @@ void main() {
       expect(notifier.state.scene.layerById('star')!.y, 40);
     });
 
+    test('move selected layers skips locked and hidden layers', () {
+      final notifier = EditorNotifier();
+      notifier.loadScene(
+        const SceneModel(
+          layers: [
+            LayerModel(
+              id: 'free',
+              name: 'Free',
+              type: LayerType.rectangle,
+              x: 10,
+              y: 20,
+            ),
+            LayerModel(
+              id: 'locked',
+              name: 'Locked',
+              type: LayerType.rectangle,
+              x: 30,
+              y: 40,
+              locked: true,
+            ),
+            LayerModel(
+              id: 'hidden',
+              name: 'Hidden',
+              type: LayerType.rectangle,
+              x: 50,
+              y: 60,
+              visible: false,
+            ),
+          ],
+        ),
+      );
+
+      notifier.selectLayers(['free', 'locked', 'hidden']);
+      notifier.moveSelectedLayers(5, 6);
+
+      expect(notifier.state.scene.layerById('free')!.x, 15);
+      expect(notifier.state.scene.layerById('free')!.y, 26);
+      expect(notifier.state.scene.layerById('locked')!.x, 30);
+      expect(notifier.state.scene.layerById('hidden')!.x, 50);
+    });
+
     test('live layer edit creates one undo checkpoint', () {
       final notifier = EditorNotifier();
       notifier.loadScene(
@@ -109,5 +150,56 @@ void main() {
       expect(notifier.state.scene.canvasWidth, 800);
       expect(notifier.state.scene.canvasHeight, 600);
     });
+
+    test(
+      'copy and paste selected layers creates new ids and one undo step',
+      () {
+        final notifier = EditorNotifier();
+        notifier.loadScene(
+          const SceneModel(
+            layers: [
+              LayerModel(
+                id: 'cat',
+                name: 'Cat',
+                type: LayerType.image,
+                assetPath: 'assets/generated/images/cat.png',
+                x: 10,
+                y: 20,
+              ),
+              LayerModel(
+                id: 'star',
+                name: 'Star',
+                type: LayerType.svg,
+                x: 30,
+                y: 40,
+                locked: true,
+              ),
+            ],
+          ),
+        );
+
+        notifier.selectLayers(['cat', 'star']);
+        notifier.copySelectedLayers();
+        notifier.pasteClipboard();
+
+        expect(notifier.state.scene.layers, hasLength(4));
+        expect(notifier.state.selectedLayerIds, hasLength(2));
+        expect(notifier.state.selectedLayerIds, isNot(contains('cat')));
+        expect(notifier.state.selectedLayerIds, isNot(contains('star')));
+
+        final pasted = notifier.state.selectedLayers;
+        expect(pasted.map((l) => l.name), ['Cat copy', 'Star copy']);
+        expect(pasted[0].assetPath, 'assets/generated/images/cat.png');
+        expect(pasted[0].x, 26);
+        expect(pasted[0].y, 36);
+        expect(pasted[1].locked, isTrue);
+
+        notifier.undo();
+
+        expect(notifier.state.scene.layers, hasLength(2));
+        expect(notifier.state.scene.layerById('cat'), isNotNull);
+        expect(notifier.state.scene.layerById('star'), isNotNull);
+      },
+    );
   });
 }

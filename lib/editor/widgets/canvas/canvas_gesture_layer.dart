@@ -22,6 +22,7 @@ class CanvasGestureLayer extends StatefulWidget {
     required this.artboardSelected,
     required this.onSelectionChanged,
     required this.editingEnabled,
+    required this.onFocusRequested,
   });
 
   final EditorState editorState;
@@ -32,6 +33,7 @@ class CanvasGestureLayer extends StatefulWidget {
   final bool artboardSelected;
   final ValueChanged<CanvasSelectionState> onSelectionChanged;
   final bool editingEnabled;
+  final VoidCallback onFocusRequested;
 
   @override
   State<CanvasGestureLayer> createState() => _CanvasGestureLayerState();
@@ -88,6 +90,7 @@ class _CanvasGestureLayerState extends State<CanvasGestureLayer> {
 
   void _handlePointerDown(PointerDownEvent event) {
     if (_activePointer != null) return;
+    widget.onFocusRequested();
     _activePointer = event.pointer;
 
     final screen = event.localPosition;
@@ -306,12 +309,20 @@ class _CanvasGestureLayerState extends State<CanvasGestureLayer> {
   void _beginObjectDrag(String objectId, Offset world, Offset canvas) {
     final shift = HardwareKeyboard.instance.isShiftPressed;
     final wasSelected = widget.editorState.isLayerSelected(objectId);
-    final selection = _selection.selectObject(
-      notifier: widget.notifier,
-      objectId: objectId,
-      toggle: shift,
-      currentObjectIds: widget.editorState.selectedLayerIds,
-    );
+    final CanvasSelectionState selection;
+    if (!shift && wasSelected) {
+      selection = CanvasSelectionState(
+        kind: CanvasSelectionKind.object,
+        objectIds: widget.editorState.selectedLayerIds,
+      );
+    } else {
+      selection = _selection.selectObject(
+        notifier: widget.notifier,
+        objectId: objectId,
+        toggle: shift,
+        currentObjectIds: widget.editorState.selectedLayerIds,
+      );
+    }
     widget.onSelectionChanged(selection);
 
     if (shift && wasSelected) {

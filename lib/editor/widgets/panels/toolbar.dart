@@ -7,6 +7,7 @@ import '../../../state/theme_state.dart';
 class EditorToolbar extends ConsumerWidget {
   const EditorToolbar({
     super.key,
+    required this.onBack,
     required this.onOpen,
     required this.onSave,
     required this.onSaveAs,
@@ -15,6 +16,7 @@ class EditorToolbar extends ConsumerWidget {
     required this.onPreviewCode,
   });
 
+  final Future<void> Function() onBack;
   final Future<void> Function() onOpen;
   final Future<void> Function() onSave;
   final Future<void> Function() onSaveAs;
@@ -38,6 +40,13 @@ class EditorToolbar extends ConsumerWidget {
       padding: const EdgeInsets.symmetric(horizontal: 8),
       child: Row(
         children: [
+          const SizedBox(width: 4),
+          IconButton(
+            tooltip: 'Back to home',
+            onPressed: onBack,
+            iconSize: 18,
+            icon: const Icon(Icons.home_outlined),
+          ),
           const SizedBox(width: 4),
           Icon(Icons.movie_creation_outlined, size: 18, color: cs.onSurface),
           const SizedBox(width: 6),
