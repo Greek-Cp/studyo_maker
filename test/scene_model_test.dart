@@ -10,6 +10,8 @@ void main() {
     test('preserves layers, animations, triggers, assets', () {
       final scene = SceneModel(
         name: 'Demo',
+        canvasX: 24,
+        canvasY: 36,
         canvasWidth: 640,
         canvasHeight: 480,
         assets: const AssetManifestModel(
@@ -62,6 +64,8 @@ void main() {
       final restored = SceneModel.fromJson(json);
 
       expect(restored.name, 'Demo');
+      expect(restored.canvasX, 24);
+      expect(restored.canvasY, 36);
       expect(restored.canvasWidth, 640);
       expect(restored.layers, hasLength(1));
       expect(restored.layers.first.name, 'Cat');
@@ -100,6 +104,19 @@ void main() {
 
       expect(layer.frameFit, LayerFrameFit.contain);
       expect(layer.frameAlignment, LayerFrameAlignment.center);
+    });
+
+    test('older scene JSON defaults artboard origin', () {
+      final scene = SceneModel.fromJson({
+        'name': 'Legacy',
+        'canvasWidth': 320,
+        'canvasHeight': 240,
+      });
+
+      expect(scene.canvasX, 0);
+      expect(scene.canvasY, 0);
+      expect(scene.canvasWidth, 320);
+      expect(scene.canvasHeight, 240);
     });
   });
 }

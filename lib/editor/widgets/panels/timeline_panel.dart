@@ -59,8 +59,7 @@ class _TimelinePanelState extends ConsumerState<TimelinePanel> {
     _playheadTimer = Timer.periodic(const Duration(milliseconds: 33), (_) {
       if (!mounted) return;
       setState(() {
-        _playheadMs =
-            DateTime.now().difference(_playheadStart!).inMilliseconds;
+        _playheadMs = DateTime.now().difference(_playheadStart!).inMilliseconds;
       });
     });
   }
@@ -119,8 +118,7 @@ class _TimelinePanelState extends ConsumerState<TimelinePanel> {
 
     final perLayerRows = [for (final l in layers) _rowsFor(l)];
     final layerHeights = [for (final r in perLayerRows) _rowHeightFor(r)];
-    final totalRowsHeight =
-        layerHeights.fold<double>(0, (a, b) => a + b) + 20;
+    final totalRowsHeight = layerHeights.fold<double>(0, (a, b) => a + b) + 20;
 
     var totalMs = 4000;
     for (final l in state.scene.layers) {
@@ -153,7 +151,7 @@ class _TimelinePanelState extends ConsumerState<TimelinePanel> {
                       if (signal is PointerScrollEvent) {
                         final zoomMod =
                             HardwareKeyboard.instance.isControlPressed ||
-                                HardwareKeyboard.instance.isMetaPressed;
+                            HardwareKeyboard.instance.isMetaPressed;
                         if (zoomMod) {
                           final f = signal.scrollDelta.dy > 0 ? 0.9 : 1.1;
                           setState(() {
@@ -176,13 +174,21 @@ class _TimelinePanelState extends ConsumerState<TimelinePanel> {
                       final dy = e.panDelta.dy;
                       if (dx != 0 && _hScroll.hasClients) {
                         final pos = _hScroll.position;
-                        _hScroll.jumpTo((pos.pixels - dx).clamp(
-                            pos.minScrollExtent, pos.maxScrollExtent));
+                        _hScroll.jumpTo(
+                          (pos.pixels - dx).clamp(
+                            pos.minScrollExtent,
+                            pos.maxScrollExtent,
+                          ),
+                        );
                       }
                       if (dy != 0 && _vScroll.hasClients) {
                         final pos = _vScroll.position;
-                        _vScroll.jumpTo((pos.pixels - dy).clamp(
-                            pos.minScrollExtent, pos.maxScrollExtent));
+                        _vScroll.jumpTo(
+                          (pos.pixels - dy).clamp(
+                            pos.minScrollExtent,
+                            pos.maxScrollExtent,
+                          ),
+                        );
                       }
                     },
                     onPointerPanZoomEnd: (_) {
@@ -213,20 +219,23 @@ class _TimelinePanelState extends ConsumerState<TimelinePanel> {
                                       child: Stack(
                                         children: [
                                           CustomPaint(
-                                            size: Size(totalWidth,
-                                                totalRowsHeight),
+                                            size: Size(
+                                              totalWidth,
+                                              totalRowsHeight,
+                                            ),
                                             painter: _GridPainter(
                                               pxPerMs: _pxPerMs,
                                               totalMs: totalMs,
-                                              rowTops:
-                                                  _rowTops(layerHeights),
+                                              rowTops: _rowTops(layerHeights),
                                               color: cs.outlineVariant
                                                   .withValues(alpha: 0.35),
                                             ),
                                           ),
-                                          for (var i = 0;
-                                              i < layers.length;
-                                              i++)
+                                          for (
+                                            var i = 0;
+                                            i < layers.length;
+                                            i++
+                                          )
                                             ..._buildBars(
                                               context,
                                               layers[i],
@@ -241,8 +250,7 @@ class _TimelinePanelState extends ConsumerState<TimelinePanel> {
                                               bottom: 0,
                                               child: Container(
                                                 width: 2,
-                                                color:
-                                                    const Color(0xFFEC4545),
+                                                color: const Color(0xFFEC4545),
                                               ),
                                             ),
                                         ],
@@ -320,8 +328,7 @@ class _TimelinePanelState extends ConsumerState<TimelinePanel> {
             iconSize: 14,
             visualDensity: VisualDensity.compact,
             padding: EdgeInsets.zero,
-            constraints:
-                const BoxConstraints(minWidth: 22, minHeight: 22),
+            constraints: const BoxConstraints(minWidth: 22, minHeight: 22),
             onPressed: () {
               setState(() {
                 _pxPerMs = (_pxPerMs * 0.8).clamp(0.02, 2.0);
@@ -334,8 +341,7 @@ class _TimelinePanelState extends ConsumerState<TimelinePanel> {
             iconSize: 14,
             visualDensity: VisualDensity.compact,
             padding: EdgeInsets.zero,
-            constraints:
-                const BoxConstraints(minWidth: 22, minHeight: 22),
+            constraints: const BoxConstraints(minWidth: 22, minHeight: 22),
             onPressed: () {
               setState(() {
                 _pxPerMs = (_pxPerMs * 1.25).clamp(0.02, 2.0);
@@ -380,11 +386,13 @@ class _TimelinePanelState extends ConsumerState<TimelinePanel> {
                     Container(
                       height: layerHeights[i],
                       padding: const EdgeInsets.symmetric(
-                          horizontal: 8, vertical: 4),
+                        horizontal: 8,
+                        vertical: 4,
+                      ),
                       decoration: BoxDecoration(
                         border: Border(
-                            bottom:
-                                BorderSide(color: cs.outlineVariant)),
+                          bottom: BorderSide(color: cs.outlineVariant),
+                        ),
                       ),
                       alignment: Alignment.centerLeft,
                       child: Row(
@@ -454,9 +462,7 @@ class _TimelinePanelState extends ConsumerState<TimelinePanel> {
     ColorScheme cs,
   ) {
     final result = <Widget>[];
-    final barH = subRows.length <= 1
-        ? _baseRowHeight - 10
-        : _subRowHeight - 6;
+    final barH = subRows.length <= 1 ? _baseRowHeight - 10 : _subRowHeight - 6;
     final rowPad = subRows.length <= 1 ? 4.0 : 6.0;
     var animIndex = 0;
     for (var r = 0; r < subRows.length; r++) {
@@ -464,9 +470,8 @@ class _TimelinePanelState extends ConsumerState<TimelinePanel> {
       for (final a in row) {
         final left = a.startTimeMs * _pxPerMs;
         final width = (a.durationMs * _pxPerMs).clamp(16.0, double.infinity);
-        final top = rowTop +
-            rowPad +
-            (subRows.length <= 1 ? 0 : r * _subRowHeight);
+        final top =
+            rowTop + rowPad + (subRows.length <= 1 ? 0 : r * _subRowHeight);
         result.add(
           Positioned(
             left: left,
@@ -540,7 +545,8 @@ class _AnimationBarState extends ConsumerState<_AnimationBar> {
     final a = widget.track;
 
     return Tooltip(
-      message: '${a.name}\n'
+      message:
+          '${a.name}\n'
           '${a.preset.label} • ${a.durationMs}ms @ ${a.startTimeMs}ms',
       waitDuration: const Duration(milliseconds: 400),
       child: Stack(
@@ -560,10 +566,11 @@ class _AnimationBarState extends ConsumerState<_AnimationBar> {
                 },
                 onPanUpdate: (d) {
                   _accDxMove += d.delta.dx;
-                  final ms =
-                      (_accDxMove / widget.pxPerMs).round();
+                  final ms = (_accDxMove / widget.pxPerMs).round();
                   final next = (_startTimeAtDragStart! + ms).clamp(0, 600000);
-                  ref.read(editorProvider.notifier).updateAnimation(
+                  ref
+                      .read(editorProvider.notifier)
+                      .updateAnimation(
                         widget.layerId,
                         a.id,
                         (t) => t.copyWith(startTimeMs: next),
@@ -574,21 +581,47 @@ class _AnimationBarState extends ConsumerState<_AnimationBar> {
                 },
                 child: Container(
                   decoration: BoxDecoration(
-                    color: widget.color.withValues(alpha: 0.8),
+                    color: widget.color.withValues(alpha: 0.65),
                     borderRadius: BorderRadius.circular(4),
                     border: Border.all(color: widget.color),
                   ),
-                  padding: const EdgeInsets.symmetric(horizontal: 6),
-                  alignment: Alignment.centerLeft,
-                  child: Text(
-                    '${a.name} (${a.preset.label})',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      fontSize: 10,
-                      color: Colors.white,
-                      fontWeight: FontWeight.w600,
-                    ),
+                  child: Stack(
+                    children: [
+                      // Curved motion path visualization.
+                      Positioned.fill(
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 4,
+                            vertical: 3,
+                          ),
+                          child: CustomPaint(
+                            painter: _CurvePainter(
+                              preset: a.preset,
+                              color: Colors.white.withValues(alpha: 0.35),
+                            ),
+                          ),
+                        ),
+                      ),
+                      // Label.
+                      Positioned.fill(
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 6),
+                          child: Align(
+                            alignment: Alignment.centerLeft,
+                            child: Text(
+                              '${a.name} (${a.preset.label})',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                fontSize: 10,
+                                color: Colors.white,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
                   ),
                 ),
               ),
@@ -612,7 +645,9 @@ class _AnimationBarState extends ConsumerState<_AnimationBar> {
                   _accDxResize += d.delta.dx;
                   final ms = (_accDxResize / widget.pxPerMs).round();
                   final next = (_durationAtDragStart! + ms).clamp(50, 600000);
-                  ref.read(editorProvider.notifier).updateAnimation(
+                  ref
+                      .read(editorProvider.notifier)
+                      .updateAnimation(
                         widget.layerId,
                         a.id,
                         (t) => t.copyWith(durationMs: next),
@@ -640,6 +675,91 @@ class _AnimationBarState extends ConsumerState<_AnimationBar> {
   }
 }
 
+/// Draws a small easing/motion curve inside a timeline animation bar.
+/// The curve shape is derived from the [AnimationPreset] so each preset
+/// shows a distinctive visual signature (rising curve for fadeIn,
+/// oscillation for wiggle, bounce arc, etc.).
+class _CurvePainter extends CustomPainter {
+  const _CurvePainter({required this.preset, required this.color});
+  final AnimationPreset preset;
+  final Color color;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final paint = Paint()
+      ..color = color
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.5
+      ..strokeCap = StrokeCap.round;
+
+    final path = Path();
+    const steps = 60;
+    for (var i = 0; i <= steps; i++) {
+      final t = i / steps;
+      final x = t * size.width;
+      final y = size.height - _eval(t) * size.height;
+      if (i == 0) {
+        path.moveTo(x, y);
+      } else {
+        path.lineTo(x, y);
+      }
+    }
+    canvas.drawPath(path, paint);
+  }
+
+  /// Normalized 0→1 curve value for a given progress t (0..1).
+  double _eval(double t) {
+    switch (preset) {
+      case AnimationPreset.none:
+        return 0.5;
+      case AnimationPreset.fadeIn:
+        // Ease-out cubic rise.
+        return 1 - (1 - t) * (1 - t) * (1 - t);
+      case AnimationPreset.fadeOut:
+        // Ease-in cubic fall.
+        return 1 - t * t * t;
+      case AnimationPreset.wiggle:
+        return 0.5 + 0.45 * _sin(t * 3.14159 * 4);
+      case AnimationPreset.bounce:
+        return _sin(t * 3.14159).abs();
+      case AnimationPreset.pulse:
+        return 0.5 + 0.4 * _sin(t * 3.14159 * 2);
+      case AnimationPreset.spin:
+        return t;
+      case AnimationPreset.slideUp:
+        return 1 - (1 - t) * (1 - t);
+      case AnimationPreset.slideDown:
+        return 1 - (1 - t) * (1 - t);
+      case AnimationPreset.translate:
+        return _sin(t * 3.14159);
+      case AnimationPreset.colorCycle:
+        return (t * 3).remainder(1.0);
+      case AnimationPreset.colorFlash:
+        return 0.5 + 0.45 * _sin(t * 3.14159 * 2);
+      case AnimationPreset.colorTween:
+        return t;
+    }
+  }
+
+  double _sin(double v) {
+    // Approximate sine for painting (close enough for visual).
+    // Use dart:math import from surrounding file.
+    return _sinApprox(v);
+  }
+
+  static double _sinApprox(double x) {
+    // Taylor series for small visual shapes; good enough at ±6π.
+    x = x % (2 * 3.14159265);
+    if (x > 3.14159265) x -= 2 * 3.14159265;
+    final x2 = x * x;
+    return x * (1 - x2 / 6 * (1 - x2 / 20 * (1 - x2 / 42)));
+  }
+
+  @override
+  bool shouldRepaint(covariant _CurvePainter old) =>
+      old.preset != preset || old.color != color;
+}
+
 class _RulerPainter extends CustomPainter {
   _RulerPainter({
     required this.pxPerMs,
@@ -662,8 +782,11 @@ class _RulerPainter extends CustomPainter {
     final intervalMs = _chooseInterval(pxPerMs);
     for (var ms = 0; ms <= totalMs; ms += intervalMs) {
       final x = ms * pxPerMs;
-      canvas.drawLine(Offset(x, size.height - 6), Offset(x, size.height),
-          tickPaint);
+      canvas.drawLine(
+        Offset(x, size.height - 6),
+        Offset(x, size.height),
+        tickPaint,
+      );
 
       final tp = TextPainter(
         text: TextSpan(

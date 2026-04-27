@@ -218,12 +218,24 @@ class _SceneRendererState extends State<SceneRenderer>
     return layer.animations.where((t) => !t.isPerPart).toList();
   }
 
+  /// Returns true when [preset] modifies opacity at t=0, so the layer
+  /// must not be shown at full opacity while waiting to animate.
+  bool _affectsInitialOpacity(AnimationPreset preset) =>
+      preset == AnimationPreset.fadeIn;
+
   /// Gather all active whole-layer [PlaybackStyle]s at the current frame.
   PlaybackStyle _combinedStyle(LayerModel layer) {
     var style = const PlaybackStyle();
     for (final track in _layerLevelTracks(layer)) {
       final ctrl = _controllers[_key(layer.id, track.id)];
-      if (ctrl == null || !ctrl.isAnimating && ctrl.value == 0) continue;
+      if (ctrl == null) continue;
+      // Always apply presets that change opacity at t=0 (e.g. fadeIn),
+      // even when the controller hasn't started yet.
+      if (!ctrl.isAnimating &&
+          ctrl.value == 0 &&
+          !_affectsInitialOpacity(track.preset)) {
+        continue;
+      }
       style = style.merge(playbackFor(track, ctrl.value));
     }
     return style;
@@ -284,7 +296,11 @@ class _SceneRendererState extends State<SceneRenderer>
           for (final t in perParts) {
             final ctrl = _controllers[_key(layer.id, t.id)];
             if (ctrl == null) continue;
-            if (!ctrl.isAnimating && ctrl.value == 0) continue;
+            if (!ctrl.isAnimating &&
+                ctrl.value == 0 &&
+                !_affectsInitialOpacity(t.preset)) {
+              continue;
+            }
             final style = playbackFor(t, ctrl.value);
             final ov = _overrideFrom(style);
             if (ov.isEmpty) continue;

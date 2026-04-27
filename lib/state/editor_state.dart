@@ -140,6 +140,8 @@ class EditorNotifier extends StateNotifier<EditorState> {
   void updateSceneMeta({
     String? name,
     String? widgetClassName,
+    double? canvasX,
+    double? canvasY,
     double? canvasWidth,
     double? canvasHeight,
     int? backgroundColor,
@@ -149,6 +151,8 @@ class EditorNotifier extends StateNotifier<EditorState> {
       scene: state.scene.copyWith(
         name: name,
         widgetClassName: widgetClassName,
+        canvasX: canvasX,
+        canvasY: canvasY,
         canvasWidth: canvasWidth,
         canvasHeight: canvasHeight,
         backgroundColor: backgroundColor,
@@ -161,12 +165,16 @@ class EditorNotifier extends StateNotifier<EditorState> {
   /// Used during drag-resize of the canvas so the stack only receives one
   /// entry (pushed once via [beginLiveEdit]).
   void liveUpdateSceneMeta({
+    double? canvasX,
+    double? canvasY,
     double? canvasWidth,
     double? canvasHeight,
     int? backgroundColor,
   }) {
     state = state.copyWith(
       scene: state.scene.copyWith(
+        canvasX: canvasX,
+        canvasY: canvasY,
         canvasWidth: canvasWidth,
         canvasHeight: canvasHeight,
         backgroundColor: backgroundColor,
