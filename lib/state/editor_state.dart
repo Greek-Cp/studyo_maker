@@ -690,7 +690,7 @@ class EditorNotifier extends StateNotifier<EditorState> {
   }
 
   void commitCanvasAutoKeyframes(Map<String, LayerModel> beforeById) {
-    if (!state.autoKeyframe || beforeById.isEmpty) return;
+    if (beforeById.isEmpty) return;
     for (final entry in beforeById.entries) {
       final after = state.scene.layerById(entry.key);
       if (after == null) continue;
@@ -703,52 +703,80 @@ class EditorNotifier extends StateNotifier<EditorState> {
     LayerModel after, {
     required bool pushHistory,
   }) {
-    if (!state.autoKeyframe || before.locked || !before.visible) return;
+    if (before.locked || !before.visible) return;
     if (before.x != after.x || before.y != after.y) {
-      upsertPropertyKeyframe(
-        layerId: after.id,
-        property: SvgPartAnimationProperty.position,
-        value: after.x,
-        valueY: after.y,
-        initialValue: before.x,
-        initialValueY: before.y,
-        pushHistory: pushHistory,
-      );
-      pushHistory = false;
+      final property = SvgPartAnimationProperty.position;
+      if (_shouldWritePropertyKeyframe(after.id, property)) {
+        upsertPropertyKeyframe(
+          layerId: after.id,
+          property: property,
+          value: after.x,
+          valueY: after.y,
+          initialValue: before.x,
+          initialValueY: before.y,
+          pushHistory: pushHistory,
+        );
+        pushHistory = false;
+      }
     }
     if (before.width != after.width || before.height != after.height) {
       final sx = before.width == 0 ? 1.0 : after.width / before.width;
       final sy = before.height == 0 ? 1.0 : after.height / before.height;
-      upsertPropertyKeyframe(
-        layerId: after.id,
-        property: SvgPartAnimationProperty.scale,
-        value: sx,
-        valueY: sy,
-        initialValue: 1,
-        initialValueY: 1,
-        pushHistory: pushHistory,
-      );
-      pushHistory = false;
+      final property = SvgPartAnimationProperty.scale;
+      if (_shouldWritePropertyKeyframe(after.id, property)) {
+        upsertPropertyKeyframe(
+          layerId: after.id,
+          property: property,
+          value: sx,
+          valueY: sy,
+          initialValue: 1,
+          initialValueY: 1,
+          pushHistory: pushHistory,
+        );
+        pushHistory = false;
+      }
     }
     if (before.rotation != after.rotation) {
-      upsertPropertyKeyframe(
-        layerId: after.id,
-        property: SvgPartAnimationProperty.rotation,
-        value: after.rotation * 180 / 3.141592653589793,
-        initialValue: before.rotation * 180 / 3.141592653589793,
-        pushHistory: pushHistory,
-      );
-      pushHistory = false;
+      final property = SvgPartAnimationProperty.rotation;
+      if (_shouldWritePropertyKeyframe(after.id, property)) {
+        upsertPropertyKeyframe(
+          layerId: after.id,
+          property: property,
+          value: after.rotation * 180 / 3.141592653589793,
+          initialValue: before.rotation * 180 / 3.141592653589793,
+          pushHistory: pushHistory,
+        );
+        pushHistory = false;
+      }
     }
     if (before.opacity != after.opacity) {
-      upsertPropertyKeyframe(
-        layerId: after.id,
-        property: SvgPartAnimationProperty.opacity,
-        value: after.opacity,
-        initialValue: before.opacity,
-        pushHistory: pushHistory,
-      );
+      final property = SvgPartAnimationProperty.opacity;
+      if (_shouldWritePropertyKeyframe(after.id, property)) {
+        upsertPropertyKeyframe(
+          layerId: after.id,
+          property: property,
+          value: after.opacity,
+          initialValue: before.opacity,
+          pushHistory: pushHistory,
+        );
+      }
     }
+  }
+
+  bool _shouldWritePropertyKeyframe(
+    String layerId,
+    SvgPartAnimationProperty property,
+  ) {
+    if (state.autoKeyframe) return true;
+    final layer = state.scene.layerById(layerId);
+    if (layer == null) return false;
+    final track = TimelineEngine.findPropertyTrack(layer, property);
+    if (track == null) return false;
+    return TimelineEngine.hasKeyframeAtFrame(
+      track,
+      state.currentFrame,
+      state.scene.fps,
+    );
   }
 
   ({double x, double? y}) _layerPropertyValue(

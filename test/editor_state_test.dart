@@ -337,6 +337,104 @@ void main() {
       expect(track.keyframes.last.value, closeTo(28.6479, 0.001));
     });
 
+    test(
+      'editing property updates existing keyframe when auto-keyframe is off',
+      () {
+        final notifier = EditorNotifier();
+        notifier.loadScene(
+          const SceneModel(
+            fps: 30,
+            layers: [
+              LayerModel(
+                id: 'rect',
+                name: 'Rect',
+                type: LayerType.rectangle,
+                x: 10,
+                y: 20,
+                animations: [
+                  AnimationTrack(
+                    id: 'position',
+                    name: 'Position',
+                    preset: AnimationPreset.none,
+                    durationMs: 1000,
+                    property: SvgPartAnimationProperty.position,
+                    keyframes: [
+                      AnimationKeyframe(timeMs: 0, value: 10, valueY: 20),
+                      AnimationKeyframe(timeMs: 500, value: 20, valueY: 30),
+                    ],
+                  ),
+                ],
+              ),
+            ],
+          ),
+        );
+
+        notifier.setAutoKeyframe(false);
+        notifier.setCurrentFrame(15);
+        notifier.setLayerPosition('rect', x: 40, y: 50);
+
+        final frames = notifier.state.scene
+            .layerById('rect')!
+            .animations
+            .single
+            .keyframes;
+        expect(frames, hasLength(2));
+        expect(frames.last.timeMs, 500);
+        expect(frames.last.value, 40);
+        expect(frames.last.valueY, 50);
+      },
+    );
+
+    test('canvas live edit updates existing current-frame keyframe', () {
+      final notifier = EditorNotifier();
+      notifier.loadScene(
+        const SceneModel(
+          fps: 30,
+          layers: [
+            LayerModel(
+              id: 'rect',
+              name: 'Rect',
+              type: LayerType.rectangle,
+              x: 10,
+              y: 20,
+              animations: [
+                AnimationTrack(
+                  id: 'position',
+                  name: 'Position',
+                  preset: AnimationPreset.none,
+                  durationMs: 1000,
+                  property: SvgPartAnimationProperty.position,
+                  keyframes: [
+                    AnimationKeyframe(timeMs: 0, value: 10, valueY: 20),
+                    AnimationKeyframe(timeMs: 500, value: 20, valueY: 30),
+                  ],
+                ),
+              ],
+            ),
+          ],
+        ),
+      );
+
+      notifier.setAutoKeyframe(false);
+      notifier.setCurrentFrame(15);
+      final before = {
+        'rect': notifier.state.scene.layerById('rect')!.copyWith(x: 20, y: 30),
+      };
+
+      notifier.beginLiveEdit();
+      notifier.liveUpdateLayer('rect', (layer) => layer.copyWith(x: 48, y: 64));
+      notifier.commitCanvasAutoKeyframes(before);
+
+      final frames = notifier.state.scene
+          .layerById('rect')!
+          .animations
+          .single
+          .keyframes;
+      expect(frames.map((frame) => frame.timeMs), [0, 500]);
+      expect(frames.last.value, 48);
+      expect(frames.last.valueY, 64);
+    });
+
     test('moving keyframe keeps selection on moved keyframe', () {
       final notifier = EditorNotifier();
       notifier.loadScene(

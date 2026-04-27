@@ -240,6 +240,14 @@ class _LottiePropertyEditor extends ConsumerWidget {
       SvgPartAnimationProperty.anchor,
       state.currentFrame,
     );
+    final hasScaleKey = notifier.hasPropertyKeyframeAtCurrentFrame(
+      layer,
+      SvgPartAnimationProperty.scale,
+    );
+    final hasAnchorKey = notifier.hasPropertyKeyframeAtCurrentFrame(
+      layer,
+      SvgPartAnimationProperty.anchor,
+    );
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -278,10 +286,7 @@ class _LottiePropertyEditor extends ConsumerWidget {
           yLabel: 'Y %',
           x: scale.x * 100,
           y: (scale.y ?? scale.x) * 100,
-          hasKey: notifier.hasPropertyKeyframeAtCurrentFrame(
-            layer,
-            SvgPartAnimationProperty.scale,
-          ),
+          hasKey: hasScaleKey,
           onKey: () => notifier.togglePropertyKeyframeAtCurrentFrame(
             layerId: layer.id,
             property: SvgPartAnimationProperty.scale,
@@ -290,7 +295,7 @@ class _LottiePropertyEditor extends ConsumerWidget {
           ),
           onX: (v) {
             final factor = (v / 100).clamp(0.05, 20.0).toDouble();
-            if (state.autoKeyframe) {
+            if (state.autoKeyframe || hasScaleKey) {
               notifier.upsertPropertyKeyframe(
                 layerId: layer.id,
                 property: SvgPartAnimationProperty.scale,
@@ -305,7 +310,7 @@ class _LottiePropertyEditor extends ConsumerWidget {
           },
           onY: (v) {
             final factor = (v / 100).clamp(0.05, 20.0).toDouble();
-            if (state.autoKeyframe) {
+            if (state.autoKeyframe || hasScaleKey) {
               notifier.upsertPropertyKeyframe(
                 layerId: layer.id,
                 property: SvgPartAnimationProperty.scale,
@@ -340,10 +345,7 @@ class _LottiePropertyEditor extends ConsumerWidget {
         _AnchorControl(
           value: anchor,
           layer: layer,
-          hasKey: notifier.hasPropertyKeyframeAtCurrentFrame(
-            layer,
-            SvgPartAnimationProperty.anchor,
-          ),
+          hasKey: hasAnchorKey,
           onKey: () => notifier.togglePropertyKeyframeAtCurrentFrame(
             layerId: layer.id,
             property: SvgPartAnimationProperty.anchor,
@@ -351,7 +353,7 @@ class _LottiePropertyEditor extends ConsumerWidget {
             valueY: anchor.y ?? 0,
           ),
           onChanged: (value) {
-            if (state.autoKeyframe) {
+            if (state.autoKeyframe || hasAnchorKey) {
               notifier.upsertPropertyKeyframe(
                 layerId: layer.id,
                 property: SvgPartAnimationProperty.anchor,

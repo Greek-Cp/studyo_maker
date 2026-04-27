@@ -59,6 +59,7 @@ class _TimelinePanelState extends ConsumerState<TimelinePanel> {
   DateTime? _playStartTime;
   int _playStartFrame = 0;
   Timer? _playTimer;
+  double? _pinchAnchorLocalX;
 
   final _hScroll = ScrollController();
   final _labelScroll = ScrollController();
@@ -150,20 +151,21 @@ class _TimelinePanelState extends ConsumerState<TimelinePanel> {
                     onPointerSignal: _handleZoomSignal,
                     onPointerPanZoomStart: (_) {
                       _pinchBasePxPerFrame = _pxPerFrame;
+                      _pinchAnchorLocalX = null;
                     },
                     onPointerPanZoomUpdate: (event) {
                       if (event.scale != 1) {
                         final base = _pinchBasePxPerFrame ?? _pxPerFrame;
-                        setState(() {
-                          _pxPerFrame = (base * event.scale).clamp(
-                            _minFrameWidth,
-                            _maxFrameWidth,
-                          );
-                        });
+                        _pinchAnchorLocalX ??= event.localPosition.dx;
+                        _setTimelineZoom(
+                          base * event.scale,
+                          localX: _pinchAnchorLocalX!,
+                        );
                       }
                     },
                     onPointerPanZoomEnd: (_) {
                       _pinchBasePxPerFrame = null;
+                      _pinchAnchorLocalX = null;
                     },
                     child: Scrollbar(
                       controller: _hScroll,
@@ -194,21 +196,42 @@ class _TimelinePanelState extends ConsumerState<TimelinePanel> {
                 SizedBox(width: _labelWidth, child: _labels(rows, cs)),
                 Container(width: 1, color: const Color(0xFF263238)),
                 Expanded(
-                  child: Scrollbar(
-                    controller: _hScroll,
-                    thumbVisibility: true,
-                    child: SingleChildScrollView(
+                  child: Listener(
+                    onPointerSignal: _handleZoomSignal,
+                    onPointerPanZoomStart: (_) {
+                      _pinchBasePxPerFrame = _pxPerFrame;
+                      _pinchAnchorLocalX = null;
+                    },
+                    onPointerPanZoomUpdate: (event) {
+                      if (event.scale != 1) {
+                        final base = _pinchBasePxPerFrame ?? _pxPerFrame;
+                        _pinchAnchorLocalX ??= event.localPosition.dx;
+                        _setTimelineZoom(
+                          base * event.scale,
+                          localX: _pinchAnchorLocalX!,
+                        );
+                      }
+                    },
+                    onPointerPanZoomEnd: (_) {
+                      _pinchBasePxPerFrame = null;
+                      _pinchAnchorLocalX = null;
+                    },
+                    child: Scrollbar(
                       controller: _hScroll,
-                      scrollDirection: Axis.horizontal,
-                      child: SizedBox(
-                        width: timelineWidth,
-                        child: _tracks(
-                          state: state,
-                          rows: rows,
-                          rowTops: rowTops,
-                          totalRowsHeight: totalRowsHeight,
-                          totalFrames: totalFrames,
+                      thumbVisibility: true,
+                      child: SingleChildScrollView(
+                        controller: _hScroll,
+                        scrollDirection: Axis.horizontal,
+                        child: SizedBox(
                           width: timelineWidth,
+                          child: _tracks(
+                            state: state,
+                            rows: rows,
+                            rowTops: rowTops,
+                            totalRowsHeight: totalRowsHeight,
+                            totalFrames: totalFrames,
+                            width: timelineWidth,
+                          ),
                         ),
                       ),
                     ),
@@ -499,9 +522,30 @@ class _TimelinePanelState extends ConsumerState<TimelinePanel> {
           height: row.height - 12,
           child: _LayerDurationBar(
             layer: row.layer,
+            startFrame: start,
+            endFrame: end,
+            totalFrames: state.scene.totalFrames,
+            pxPerFrame: _pxPerFrame,
             selected: state.isLayerSelected(row.layer.id),
             onTap: () =>
                 ref.read(editorProvider.notifier).selectLayer(row.layer.id),
+            onDragStart: () {
+              final notifier = ref.read(editorProvider.notifier);
+              notifier.selectLayer(row.layer.id);
+              notifier.beginLiveEdit();
+            },
+            onRangeChanged: (range) {
+              ref
+                  .read(editorProvider.notifier)
+                  .updateLayer(
+                    row.layer.id,
+                    (layer) => layer.copyWith(
+                      startFrame: range.start,
+                      endFrame: range.end,
+                    ),
+                    pushHistory: false,
+                  );
+            },
           ),
         ),
       );
@@ -515,25 +559,61 @@ class _TimelinePanelState extends ConsumerState<TimelinePanel> {
       track,
       state.scene.fps,
     );
+    final frames = [...track.keyframes]
+      ..sort((a, b) => a.timeMs.compareTo(b.timeMs));
+    final minTrackDurationFrames = math.max(
+      1,
+      frames.fold<int>(
+        1,
+        (maxFrame, keyframe) => math.max(
+          maxFrame,
+          TimelineEngine.keyframeFrame(keyframe, state.scene.fps),
+        ),
+      ),
+    );
     widgets.add(
       Positioned(
         left: startFrame * _pxPerFrame,
-        top: top + row.height / 2 - 1,
+        top: top + row.height / 2 - 9,
         width: math.max(16, durationFrames * _pxPerFrame),
-        height: 2,
-        child: DecoratedBox(
-          decoration: BoxDecoration(
-            color: selectedTrack
-                ? const Color(0xFF00C7B1)
-                : const Color(0xFF2A3B43),
-            borderRadius: BorderRadius.circular(2),
-          ),
+        height: 18,
+        child: _TrackDurationBar(
+          selected: selectedTrack,
+          startFrame: startFrame,
+          endFrame: startFrame + durationFrames,
+          totalFrames: state.scene.totalFrames,
+          minDurationFrames: minTrackDurationFrames,
+          pxPerFrame: _pxPerFrame,
+          onTap: () => _activateRow(row),
+          onDragStart: () {
+            final notifier = ref.read(editorProvider.notifier);
+            _activateRow(row);
+            notifier.beginLiveEdit();
+          },
+          onRangeChanged: (range) {
+            final duration = math.max(1, range.end - range.start);
+            ref
+                .read(editorProvider.notifier)
+                .updateAnimation(
+                  row.layer.id,
+                  track.id,
+                  (track) => track.copyWith(
+                    startTimeMs: TimelineEngine.frameToMs(
+                      range.start,
+                      state.scene.fps,
+                    ),
+                    durationMs: TimelineEngine.frameToMs(
+                      duration,
+                      state.scene.fps,
+                    ),
+                  ),
+                  pushHistory: false,
+                );
+          },
         ),
       ),
     );
 
-    final frames = [...track.keyframes]
-      ..sort((a, b) => a.timeMs.compareTo(b.timeMs));
     for (var i = 0; i < frames.length; i++) {
       final keyframe = frames[i];
       final globalFrame = TimelineEngine.keyframeGlobalFrame(
@@ -543,10 +623,10 @@ class _TimelinePanelState extends ConsumerState<TimelinePanel> {
       );
       widgets.add(
         Positioned(
-          left: globalFrame * _pxPerFrame - 8,
-          top: top + row.height / 2 - 8,
-          width: 16,
-          height: 16,
+          left: globalFrame * _pxPerFrame - 13,
+          top: top + row.height / 2 - 13,
+          width: 26,
+          height: 26,
           child: _DraggableKeyframe(
             selected: selectedTrack && state.selectedKeyframeIndex == i,
             hovered:
@@ -562,7 +642,9 @@ class _TimelinePanelState extends ConsumerState<TimelinePanel> {
               }
             },
             onDragStart: () {
-              ref.read(editorProvider.notifier).beginLiveEdit();
+              final notifier = ref.read(editorProvider.notifier);
+              _selectKeyframe(row.layer, track, i);
+              notifier.beginLiveEdit();
             },
             onDragUpdate: (deltaDx) {
               final deltaFrames = (deltaDx / _pxPerFrame).round();
@@ -718,11 +800,25 @@ class _TimelinePanelState extends ConsumerState<TimelinePanel> {
         HardwareKeyboard.instance.isMetaPressed;
     if (!zoomMod) return;
     final factor = signal.scrollDelta.dy > 0 ? 0.9 : 1.1;
+    _setTimelineZoom(_pxPerFrame * factor, localX: signal.localPosition.dx);
+  }
+
+  void _setTimelineZoom(double value, {required double localX}) {
+    final oldPx = _pxPerFrame;
+    final nextPx = value.clamp(_minFrameWidth, _maxFrameWidth).toDouble();
+    if ((nextPx - oldPx).abs() < 0.001) return;
+    final scrollOffset = _hScroll.hasClients ? _hScroll.offset : 0.0;
+    final anchorFrame = (scrollOffset + localX) / oldPx;
     setState(() {
-      _pxPerFrame = (_pxPerFrame * factor).clamp(
-        _minFrameWidth,
-        _maxFrameWidth,
+      _pxPerFrame = nextPx;
+    });
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !_hScroll.hasClients) return;
+      final nextOffset = (anchorFrame * nextPx - localX).clamp(
+        _hScroll.position.minScrollExtent,
+        _hScroll.position.maxScrollExtent,
       );
+      _hScroll.jumpTo(nextOffset);
     });
   }
 
@@ -953,57 +1049,283 @@ class _RulerStrip extends StatelessWidget {
   }
 }
 
+typedef _FrameRange = ({int start, int end});
+
+enum _FrameRangeDragMode { move, trimStart, trimEnd }
+
 class _LayerDurationBar extends StatelessWidget {
   const _LayerDurationBar({
     required this.layer,
+    required this.startFrame,
+    required this.endFrame,
+    required this.totalFrames,
+    required this.pxPerFrame,
     required this.selected,
     required this.onTap,
+    required this.onDragStart,
+    required this.onRangeChanged,
   });
 
   final LayerModel layer;
+  final int startFrame;
+  final int endFrame;
+  final int totalFrames;
+  final double pxPerFrame;
   final bool selected;
   final VoidCallback onTap;
+  final VoidCallback onDragStart;
+  final ValueChanged<_FrameRange> onRangeChanged;
 
   @override
   Widget build(BuildContext context) {
-    return GestureDetector(
+    return _FrameRangeBar(
+      startFrame: startFrame,
+      endFrame: endFrame,
+      totalFrames: totalFrames,
+      minDurationFrames: 1,
+      pxPerFrame: pxPerFrame,
+      selected: selected,
+      compact: false,
       onTap: onTap,
-      child: DecoratedBox(
-        decoration: BoxDecoration(
-          color: const Color(0xFF05BFA7),
-          borderRadius: BorderRadius.circular(4),
-          border: Border.all(
-            color: selected ? Colors.white : const Color(0xFF13D8C0),
-            width: selected ? 2 : 1,
+      onDragStart: onDragStart,
+      onRangeChanged: onRangeChanged,
+      color: const Color(0xFF05BFA7),
+      borderColor: selected ? Colors.white : const Color(0xFF13D8C0),
+    );
+  }
+}
+
+class _TrackDurationBar extends StatelessWidget {
+  const _TrackDurationBar({
+    required this.selected,
+    required this.startFrame,
+    required this.endFrame,
+    required this.totalFrames,
+    required this.minDurationFrames,
+    required this.pxPerFrame,
+    required this.onTap,
+    required this.onDragStart,
+    required this.onRangeChanged,
+  });
+
+  final bool selected;
+  final int startFrame;
+  final int endFrame;
+  final int totalFrames;
+  final int minDurationFrames;
+  final double pxPerFrame;
+  final VoidCallback onTap;
+  final VoidCallback onDragStart;
+  final ValueChanged<_FrameRange> onRangeChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    return _FrameRangeBar(
+      startFrame: startFrame,
+      endFrame: endFrame,
+      totalFrames: totalFrames,
+      minDurationFrames: minDurationFrames,
+      pxPerFrame: pxPerFrame,
+      selected: selected,
+      compact: true,
+      onTap: onTap,
+      onDragStart: onDragStart,
+      onRangeChanged: onRangeChanged,
+      color: selected ? const Color(0xFF00C7B1) : const Color(0xFF46606A),
+      borderColor: selected ? const Color(0xFF8FFCEF) : const Color(0xFF69818A),
+    );
+  }
+}
+
+class _FrameRangeBar extends StatefulWidget {
+  const _FrameRangeBar({
+    required this.startFrame,
+    required this.endFrame,
+    required this.totalFrames,
+    required this.minDurationFrames,
+    required this.pxPerFrame,
+    required this.selected,
+    required this.compact,
+    required this.onTap,
+    required this.onDragStart,
+    required this.onRangeChanged,
+    required this.color,
+    required this.borderColor,
+  });
+
+  final int startFrame;
+  final int endFrame;
+  final int totalFrames;
+  final int minDurationFrames;
+  final double pxPerFrame;
+  final bool selected;
+  final bool compact;
+  final VoidCallback onTap;
+  final VoidCallback onDragStart;
+  final ValueChanged<_FrameRange> onRangeChanged;
+  final Color color;
+  final Color borderColor;
+
+  @override
+  State<_FrameRangeBar> createState() => _FrameRangeBarState();
+}
+
+class _FrameRangeBarState extends State<_FrameRangeBar> {
+  _FrameRangeDragMode? _mode;
+  double _dragDx = 0;
+  int _initialStart = 0;
+  int _initialEnd = 1;
+
+  @override
+  Widget build(BuildContext context) {
+    final handleColor = Colors.white.withValues(alpha: 0.88);
+    final body = widget.compact
+        ? Center(
+            child: Container(
+              height: widget.selected ? 5 : 4,
+              decoration: BoxDecoration(
+                color: widget.color,
+                borderRadius: BorderRadius.circular(4),
+                border: Border.all(
+                  color: widget.selected
+                      ? widget.borderColor
+                      : widget.borderColor.withValues(alpha: 0.55),
+                  width: widget.selected ? 1.2 : 1,
+                ),
+              ),
+            ),
+          )
+        : DecoratedBox(
+            decoration: BoxDecoration(
+              color: widget.color,
+              borderRadius: BorderRadius.circular(4),
+              border: Border.all(
+                color: widget.borderColor,
+                width: widget.selected ? 2 : 1,
+              ),
+            ),
+          );
+
+    return Stack(
+      clipBehavior: Clip.none,
+      children: [
+        Positioned.fill(
+          child: MouseRegion(
+            cursor: SystemMouseCursors.grab,
+            child: GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: widget.onTap,
+              onPanStart: (_) => _begin(_FrameRangeDragMode.move),
+              onPanUpdate: (details) => _update(details.delta.dx),
+              child: body,
+            ),
           ),
         ),
-        child: Stack(
-          children: [
-            Align(
-              alignment: Alignment.centerLeft,
-              child: Container(
-                width: 4,
-                height: 18,
-                margin: const EdgeInsets.only(left: 4),
-                decoration: BoxDecoration(
-                  color: Colors.white.withValues(alpha: 0.85),
-                  borderRadius: BorderRadius.circular(2),
-                ),
-              ),
+        Positioned(
+          left: -4,
+          top: 0,
+          bottom: 0,
+          width: 18,
+          child: _RangeHandle(
+            alignment: Alignment.centerLeft,
+            color: handleColor,
+            onPanStart: () => _begin(_FrameRangeDragMode.trimStart),
+            onPanUpdate: _update,
+          ),
+        ),
+        Positioned(
+          right: -4,
+          top: 0,
+          bottom: 0,
+          width: 18,
+          child: _RangeHandle(
+            alignment: Alignment.centerRight,
+            color: handleColor,
+            onPanStart: () => _begin(_FrameRangeDragMode.trimEnd),
+            onPanUpdate: _update,
+          ),
+        ),
+      ],
+    );
+  }
+
+  void _begin(_FrameRangeDragMode mode) {
+    _mode = mode;
+    _dragDx = 0;
+    _initialStart = widget.startFrame;
+    _initialEnd = widget.endFrame;
+    widget.onDragStart();
+  }
+
+  void _update(double dx) {
+    final mode = _mode;
+    if (mode == null) return;
+    _dragDx += dx;
+    final deltaFrames = (_dragDx / widget.pxPerFrame).round();
+    final minDuration = math.max(1, widget.minDurationFrames);
+    final duration = math.max(minDuration, _initialEnd - _initialStart);
+    var start = _initialStart;
+    var end = _initialEnd;
+
+    switch (mode) {
+      case _FrameRangeDragMode.move:
+        start = (_initialStart + deltaFrames).clamp(
+          0,
+          math.max(0, widget.totalFrames - duration),
+        );
+        end = start + duration;
+        break;
+      case _FrameRangeDragMode.trimStart:
+        start = (_initialStart + deltaFrames).clamp(
+          0,
+          math.max(0, _initialEnd - minDuration),
+        );
+        end = _initialEnd;
+        break;
+      case _FrameRangeDragMode.trimEnd:
+        start = _initialStart;
+        end = (_initialEnd + deltaFrames).clamp(
+          _initialStart + minDuration,
+          math.max(_initialStart + minDuration, widget.totalFrames),
+        );
+        break;
+    }
+
+    widget.onRangeChanged((start: start, end: end));
+  }
+}
+
+class _RangeHandle extends StatelessWidget {
+  const _RangeHandle({
+    required this.alignment,
+    required this.color,
+    required this.onPanStart,
+    required this.onPanUpdate,
+  });
+
+  final Alignment alignment;
+  final Color color;
+  final VoidCallback onPanStart;
+  final ValueChanged<double> onPanUpdate;
+
+  @override
+  Widget build(BuildContext context) {
+    return MouseRegion(
+      cursor: SystemMouseCursors.resizeLeftRight,
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onPanStart: (_) => onPanStart(),
+        onPanUpdate: (details) => onPanUpdate(details.delta.dx),
+        child: Align(
+          alignment: alignment,
+          child: Container(
+            width: 4,
+            height: 16,
+            decoration: BoxDecoration(
+              color: color,
+              borderRadius: BorderRadius.circular(2),
             ),
-            Align(
-              alignment: Alignment.centerRight,
-              child: Container(
-                width: 4,
-                height: 18,
-                margin: const EdgeInsets.only(right: 4),
-                decoration: BoxDecoration(
-                  color: Colors.white.withValues(alpha: 0.85),
-                  borderRadius: BorderRadius.circular(2),
-                ),
-              ),
-            ),
-          ],
+          ),
         ),
       ),
     );
@@ -1024,23 +1346,32 @@ class _KeyDiamond extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return GestureDetector(
+      behavior: HitTestBehavior.opaque,
       onTap: onTap,
-      child: Transform.rotate(
-        angle: math.pi / 4,
-        child: Container(
-          width: 13,
-          height: 13,
-          decoration: BoxDecoration(
-            color: active
-                ? const Color(0xFF00C7B1)
-                : selected
-                ? const Color(0x3340EEDB)
-                : Colors.transparent,
-            border: Border.all(
-              color: active ? const Color(0xFF00E5CF) : const Color(0xFF8EA0AA),
-              width: 1.2,
+      child: SizedBox(
+        width: 24,
+        height: 24,
+        child: Center(
+          child: Transform.rotate(
+            angle: math.pi / 4,
+            child: Container(
+              width: 13,
+              height: 13,
+              decoration: BoxDecoration(
+                color: active
+                    ? const Color(0xFF00C7B1)
+                    : selected
+                    ? const Color(0x3340EEDB)
+                    : Colors.transparent,
+                border: Border.all(
+                  color: active
+                      ? const Color(0xFF00E5CF)
+                      : const Color(0xFF8EA0AA),
+                  width: 1.2,
+                ),
+                borderRadius: BorderRadius.circular(2),
+              ),
             ),
-            borderRadius: BorderRadius.circular(2),
           ),
         ),
       ),
@@ -1132,19 +1463,26 @@ class _RulerPainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
-    final linePaint = Paint()
+    final minorPaint = Paint()
       ..color = const Color(0xFF2C3A42)
       ..strokeWidth = 1;
+    final majorPaint = Paint()
+      ..color = const Color(0xFF53656E)
+      ..strokeWidth = 1.2;
+    final durationPaint = Paint()
+      ..color = const Color(0xFF00C7B1)
+      ..strokeWidth = 1.4;
     final textPaint = const TextStyle(color: Color(0xFF9FACB5), fontSize: 10);
     final step = _chooseFrameStep();
     for (var frame = 0; frame <= totalFrames; frame += step) {
       final x = frame * pxPerFrame;
+      final major = frame % math.max(1, fps) == 0 || frame == 0;
       canvas.drawLine(
-        Offset(x, size.height - 10),
+        Offset(x, major ? size.height - 18 : size.height - 10),
         Offset(x, size.height),
-        linePaint,
+        major ? majorPaint : minorPaint,
       );
-      if (frame % math.max(1, fps) == 0 || frame == 0) {
+      if (major) {
         final label = frame == 0 ? '0' : '${(frame / fps).toStringAsFixed(0)}s';
         final tp = TextPainter(
           text: TextSpan(text: label, style: textPaint),
@@ -1153,6 +1491,8 @@ class _RulerPainter extends CustomPainter {
         tp.paint(canvas, Offset(x + 3, 4));
       }
     }
+    final endX = totalFrames * pxPerFrame;
+    canvas.drawLine(Offset(endX, 0), Offset(endX, size.height), durationPaint);
     final x = currentFrame * pxPerFrame;
     final badge = RRect.fromRectAndRadius(
       Rect.fromLTWH(x - 13, 2, 26, 22),
@@ -1206,24 +1546,47 @@ class _TimelineGridPainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
-    final paint = Paint()
-      ..color = const Color(0xFF1D2A30)
+    final minorPaint = Paint()
+      ..color = const Color(0xFF1A252B)
       ..strokeWidth = 1;
-    final strongPaint = Paint()
-      ..color = const Color(0xFF34444D)
+    final halfSecondPaint = Paint()
+      ..color = const Color(0xFF2A3941)
       ..strokeWidth = 1;
-    final step = math.max(1, fps ~/ 2);
+    final secondPaint = Paint()
+      ..color = const Color(0xFF52656F)
+      ..strokeWidth = 1.1;
+    final durationPaint = Paint()
+      ..color = const Color(0xFF00C7B1).withValues(alpha: 0.85)
+      ..strokeWidth = 1.4;
+    final step = _chooseFrameStep();
     for (var frame = 0; frame <= totalFrames; frame += step) {
       final x = frame * pxPerFrame;
+      final isSecond = frame % math.max(1, fps) == 0;
+      final isHalfSecond = frame % math.max(1, fps ~/ 2) == 0;
       canvas.drawLine(
         Offset(x, 0),
         Offset(x, size.height),
-        frame % math.max(1, fps) == 0 ? strongPaint : paint,
+        isSecond
+            ? secondPaint
+            : isHalfSecond
+            ? halfSecondPaint
+            : minorPaint,
       );
     }
+    final endX = totalFrames * pxPerFrame;
+    canvas.drawLine(Offset(endX, 0), Offset(endX, size.height), durationPaint);
     for (final top in rowTops.skip(1)) {
-      canvas.drawLine(Offset(0, top), Offset(size.width, top), paint);
+      canvas.drawLine(Offset(0, top), Offset(size.width, top), minorPaint);
     }
+  }
+
+  int _chooseFrameStep() {
+    final target = 22 / pxPerFrame;
+    const steps = [1, 2, 5, 10, 15, 30, 60, 120];
+    for (final step in steps) {
+      if (target <= step) return step;
+    }
+    return 240;
   }
 
   @override

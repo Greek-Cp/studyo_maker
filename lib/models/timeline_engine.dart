@@ -98,6 +98,90 @@ class TimelineEngine {
     return evaluateTrack(track, frame, scene.fps);
   }
 
+  static SceneModel evaluatedSceneAtFrame(SceneModel scene, int frame) {
+    return scene.copyWith(
+      layers: [
+        for (final layer in scene.layers)
+          evaluatedLayerAtFrame(scene, layer, frame),
+      ],
+    );
+  }
+
+  static LayerModel evaluatedLayerAtFrame(
+    SceneModel scene,
+    LayerModel layer,
+    int frame,
+  ) {
+    if (frame < layer.startFrame || frame > layer.endFrame) {
+      return layer.copyWith(visible: false);
+    }
+
+    var next = layer;
+
+    final position = _trackValueIfPresent(
+      scene,
+      layer,
+      SvgPartAnimationProperty.position,
+      frame,
+    );
+    if (position != null) {
+      next = next.copyWith(x: position.x, y: position.y ?? next.y);
+    }
+
+    final scale = _trackValueIfPresent(
+      scene,
+      layer,
+      SvgPartAnimationProperty.scale,
+      frame,
+    );
+    if (scale != null) {
+      next = next.copyWith(scaleX: scale.x, scaleY: scale.y ?? scale.x);
+    }
+
+    final rotation = _trackValueIfPresent(
+      scene,
+      layer,
+      SvgPartAnimationProperty.rotation,
+      frame,
+    );
+    if (rotation != null) {
+      next = next.copyWith(rotation: rotation.x * math.pi / 180);
+    }
+
+    final opacity = _trackValueIfPresent(
+      scene,
+      layer,
+      SvgPartAnimationProperty.opacity,
+      frame,
+    );
+    if (opacity != null) {
+      next = next.copyWith(opacity: opacity.x.clamp(0.0, 1.0).toDouble());
+    }
+
+    final anchor = _trackValueIfPresent(
+      scene,
+      layer,
+      SvgPartAnimationProperty.anchor,
+      frame,
+    );
+    if (anchor != null) {
+      next = next.copyWith(anchorX: anchor.x, anchorY: anchor.y ?? 0);
+    }
+
+    return next;
+  }
+
+  static TimelinePropertyValue? _trackValueIfPresent(
+    SceneModel scene,
+    LayerModel layer,
+    SvgPartAnimationProperty property,
+    int frame,
+  ) {
+    final track = findPropertyTrack(layer, property);
+    if (track == null || track.keyframes.isEmpty) return null;
+    return evaluateTrack(track, frame, scene.fps);
+  }
+
   static TimelinePropertyValue defaultLayerPropertyValue(
     LayerModel layer,
     SvgPartAnimationProperty property,

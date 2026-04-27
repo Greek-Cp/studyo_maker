@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../../../models/layer_model.dart';
+import '../../../models/scene_model.dart';
 import '../../../state/editor_state.dart';
 import 'artboard_controller.dart';
 import 'canvas_interaction_controller.dart';
@@ -16,6 +17,7 @@ class CanvasGestureLayer extends StatefulWidget {
   const CanvasGestureLayer({
     super.key,
     required this.editorState,
+    required this.displayScene,
     required this.notifier,
     required this.viewport,
     required this.interaction,
@@ -27,6 +29,7 @@ class CanvasGestureLayer extends StatefulWidget {
   });
 
   final EditorState editorState;
+  final SceneModel displayScene;
   final EditorNotifier notifier;
   final CanvasViewportController viewport;
   final CanvasInteractionController interaction;
@@ -115,7 +118,7 @@ class _CanvasGestureLayerState extends State<CanvasGestureLayer> {
     if (!widget.editingEnabled) return;
 
     final hit = _hitTest.hitTest(
-      scene: widget.editorState.scene,
+      scene: widget.displayScene,
       artboard: widget.artboard,
       worldPoint: world,
       zoom: widget.viewport.zoom,
@@ -172,6 +175,7 @@ class _CanvasGestureLayerState extends State<CanvasGestureLayer> {
         final delta = canvas - session.startCanvasPointer;
         if (!_ensureLiveEdit(delta)) return;
         widget.notifier.liveMoveLayers(starts, delta.dx, delta.dy);
+        _updateLiveAutoKeyframes();
         break;
       case CanvasInteractionMode.resizingObject:
         final start = _startObject;
@@ -189,6 +193,7 @@ class _CanvasGestureLayerState extends State<CanvasGestureLayer> {
           start.id,
           (layer) => next.applyToLayer(layer),
         );
+        _updateLiveAutoKeyframes();
         break;
       case CanvasInteractionMode.rotatingObject:
         final start = _startObject;
@@ -204,6 +209,7 @@ class _CanvasGestureLayerState extends State<CanvasGestureLayer> {
           start.id,
           (layer) => next.applyToLayer(layer),
         );
+        _updateLiveAutoKeyframes();
         break;
       case CanvasInteractionMode.resizingArtboard:
         final start = _startArtboard;
@@ -244,7 +250,7 @@ class _CanvasGestureLayerState extends State<CanvasGestureLayer> {
     if (!widget.interaction.isIdle || !widget.editingEnabled) return;
     final world = widget.viewport.screenToWorld(event.localPosition);
     final hit = _hitTest.hitTest(
-      scene: widget.editorState.scene,
+      scene: widget.displayScene,
       artboard: widget.artboard,
       worldPoint: world,
       zoom: widget.viewport.zoom,
@@ -268,7 +274,7 @@ class _CanvasGestureLayerState extends State<CanvasGestureLayer> {
   }
 
   void _beginObjectResize(CanvasHitResult hit, Offset world, Offset canvas) {
-    final layer = widget.editorState.scene.layerById(hit.objectId!);
+    final layer = widget.displayScene.layerById(hit.objectId!);
     if (layer == null || layer.locked || !layer.visible) return;
     _startObject = CanvasObjectModel.fromLayer(layer);
     _startLayerSnapshots = {layer.id: layer};
@@ -284,7 +290,7 @@ class _CanvasGestureLayerState extends State<CanvasGestureLayer> {
   }
 
   void _beginObjectRotate(CanvasHitResult hit, Offset world, Offset canvas) {
-    final layer = widget.editorState.scene.layerById(hit.objectId!);
+    final layer = widget.displayScene.layerById(hit.objectId!);
     if (layer == null || layer.locked || !layer.visible) return;
     _startObject = CanvasObjectModel.fromLayer(layer);
     _startLayerSnapshots = {layer.id: layer};
@@ -335,7 +341,7 @@ class _CanvasGestureLayerState extends State<CanvasGestureLayer> {
     }
 
     final selected = selection.objectIds.toSet();
-    final movingLayers = widget.editorState.scene.layers.where(
+    final movingLayers = widget.displayScene.layers.where(
       (layer) => selected.contains(layer.id) && layer.visible && !layer.locked,
     );
     _startPositions = {
@@ -396,6 +402,12 @@ class _CanvasGestureLayerState extends State<CanvasGestureLayer> {
     _startArtboard = null;
     widget.interaction.end();
     _setCursor(SystemMouseCursors.basic);
+  }
+
+  void _updateLiveAutoKeyframes() {
+    final snapshots = _startLayerSnapshots;
+    if (snapshots == null) return;
+    widget.notifier.commitCanvasAutoKeyframes(snapshots);
   }
 
   bool _isObjectTransform(CanvasInteractionMode mode) {

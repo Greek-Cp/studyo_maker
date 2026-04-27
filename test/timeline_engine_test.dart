@@ -76,6 +76,80 @@ void main() {
       expect(anchor.y, 20);
     });
 
+    test('materializes evaluated layer values for canvas overlays', () {
+      const layer = LayerModel(
+        id: 'tail',
+        name: 'Tail',
+        type: LayerType.svg,
+        x: 100,
+        y: 200,
+        scaleX: 1,
+        scaleY: 1,
+        rotation: 0,
+        opacity: 1,
+        animations: [
+          AnimationTrack(
+            id: 'tail-position',
+            name: 'Position',
+            preset: AnimationPreset.none,
+            property: SvgPartAnimationProperty.position,
+            keyframes: [
+              AnimationKeyframe(timeMs: 0, value: 100, valueY: 200),
+              AnimationKeyframe(timeMs: 1000, value: 130, valueY: 220),
+            ],
+          ),
+          AnimationTrack(
+            id: 'tail-rotation',
+            name: 'Rotation',
+            preset: AnimationPreset.none,
+            property: SvgPartAnimationProperty.rotation,
+            keyframes: [
+              AnimationKeyframe(timeMs: 0, value: 0),
+              AnimationKeyframe(timeMs: 1000, value: 90),
+            ],
+          ),
+          AnimationTrack(
+            id: 'tail-opacity',
+            name: 'Opacity',
+            preset: AnimationPreset.none,
+            property: SvgPartAnimationProperty.opacity,
+            keyframes: [
+              AnimationKeyframe(timeMs: 0, value: 1),
+              AnimationKeyframe(timeMs: 1000, value: 0.5),
+            ],
+          ),
+        ],
+      );
+      const scene = SceneModel(durationSeconds: 2, fps: 30, layers: [layer]);
+
+      final evaluated = TimelineEngine.evaluatedLayerAtFrame(scene, layer, 15);
+
+      expect(evaluated.x, 115);
+      expect(evaluated.y, 210);
+      expect(evaluated.rotation, closeTo(0.7853, 0.001));
+      expect(evaluated.opacity, 0.75);
+    });
+
+    test('marks layer inactive outside its frame range', () {
+      const layer = LayerModel(
+        id: 'tail',
+        name: 'Tail',
+        type: LayerType.svg,
+        startFrame: 10,
+        endFrame: 20,
+      );
+      const scene = SceneModel(fps: 30, layers: [layer]);
+
+      expect(
+        TimelineEngine.evaluatedLayerAtFrame(scene, layer, 5).visible,
+        isFalse,
+      );
+      expect(
+        TimelineEngine.evaluatedLayerAtFrame(scene, layer, 15).visible,
+        isTrue,
+      );
+    });
+
     test('honors track start frame when detecting keyframes', () {
       const track = AnimationTrack(
         id: 'rotation',

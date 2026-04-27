@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../../../models/asset_model.dart';
+import '../../../models/timeline_engine.dart';
 import '../../../renderer/scene_renderer.dart';
 import '../../../state/editor_state.dart';
 import 'canvas_gesture_layer.dart';
@@ -58,6 +59,10 @@ class _CanvasEditorWidgetState extends State<CanvasEditorWidget> {
   @override
   Widget build(BuildContext context) {
     final scene = widget.editorState.scene;
+    final displayScene = TimelineEngine.evaluatedSceneAtFrame(
+      scene,
+      widget.editorState.currentFrame,
+    );
     final artboard = CanvasArtboardModel.fromScene(scene);
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final artboardSelected =
@@ -112,7 +117,7 @@ class _CanvasEditorWidgetState extends State<CanvasEditorWidget> {
                             painter: OverlayPainter(
                               viewport: _viewport.state,
                               artboard: artboard,
-                              scene: scene,
+                              scene: displayScene,
                               selectedLayerIds:
                                   widget.editorState.selectedLayerIds,
                               artboardSelected: artboardSelected,
@@ -122,6 +127,7 @@ class _CanvasEditorWidgetState extends State<CanvasEditorWidget> {
                       Positioned.fill(
                         child: CanvasGestureLayer(
                           editorState: widget.editorState,
+                          displayScene: displayScene,
                           notifier: widget.notifier,
                           viewport: _viewport,
                           interaction: _interaction,
