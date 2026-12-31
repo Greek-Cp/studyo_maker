@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/widgets.dart';
 
 import 'canvas_models.dart';
@@ -73,5 +75,33 @@ class CanvasViewportController extends ChangeNotifier {
       viewport.height / 2 - artboard.center.dy * _state.zoom,
     );
     setPan(nextPan);
+  }
+
+  void fitArtboard(
+    CanvasArtboardModel artboard, {
+    EdgeInsets padding = const EdgeInsets.fromLTRB(32, 32, 32, 68),
+    double maxFitZoom = 1.0,
+  }) {
+    final viewport = _state.viewportSize;
+    if (viewport == Size.zero || artboard.width <= 0 || artboard.height <= 0) {
+      return;
+    }
+    final availableWidth = math.max(1.0, viewport.width - padding.horizontal);
+    final availableHeight = math.max(1.0, viewport.height - padding.vertical);
+    final scaleX = availableWidth / artboard.width;
+    final scaleY = availableHeight / artboard.height;
+    final nextZoom = math
+        .min(scaleX, scaleY)
+        .clamp(minZoom, math.min(maxZoom, maxFitZoom))
+        .toDouble();
+    final centerX = padding.left + availableWidth / 2;
+    final centerY = padding.top + availableHeight / 2;
+    final nextPan = Offset(
+      centerX - artboard.center.dx * nextZoom,
+      centerY - artboard.center.dy * nextZoom,
+    );
+    if (nextZoom == _state.zoom && nextPan == _state.pan) return;
+    _state = _state.copyWith(zoom: nextZoom, pan: nextPan);
+    notifyListeners();
   }
 }

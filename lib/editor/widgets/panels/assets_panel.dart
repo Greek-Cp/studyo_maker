@@ -152,12 +152,12 @@ class AssetsPanel extends ConsumerWidget {
           Padding(
             padding: const EdgeInsets.fromLTRB(12, 8, 12, 4),
             child: Text(
-              'Project: ${state.projectRoot}',
+              'Project: ${p.basename(state.projectRoot!)}',
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: TextStyle(
                 fontSize: 10,
-                color: cs.onSurface.withValues(alpha: 0.55),
+                color: cs.onSurface.withValues(alpha: 0.6),
               ),
             ),
           ),
@@ -214,6 +214,7 @@ class _AssetTile extends ConsumerWidget {
     final rootPath = state.projectRoot;
     final absPath = rootPath == null ? null : p.join(rootPath, entry.assetPath);
 
+    final cs = Theme.of(context).colorScheme;
     return Draggable<AssetEntry>(
       data: entry,
       feedback: Material(
@@ -224,8 +225,9 @@ class _AssetTile extends ConsumerWidget {
           height: 64,
           padding: const EdgeInsets.all(6),
           decoration: BoxDecoration(
-            color: Colors.white,
+            color: cs.surfaceContainerHigh,
             borderRadius: BorderRadius.circular(6),
+            border: Border.all(color: cs.outlineVariant),
           ),
           child: _thumb(absPath),
         ),
@@ -258,11 +260,13 @@ class _AssetTile extends ConsumerWidget {
 
   Widget _tileBody(
       BuildContext context, String? absPath, dynamic notifier) {
+    final cs = Theme.of(context).colorScheme;
     return Container(
+      clipBehavior: Clip.antiAlias,
       decoration: BoxDecoration(
-        color: Colors.white,
-        border: Border.all(color: const Color(0xFFDADADA)),
-        borderRadius: BorderRadius.circular(4),
+        color: cs.surfaceContainerLow,
+        border: Border.all(color: cs.outlineVariant),
+        borderRadius: BorderRadius.circular(8),
       ),
       child: Column(
         children: [
@@ -273,21 +277,27 @@ class _AssetTile extends ConsumerWidget {
             ),
           ),
           Container(
-            padding:
-                const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
-            color: const Color(0xFFF7F7F9),
+            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+            decoration: BoxDecoration(
+              color: cs.surfaceContainerHigh,
+              border: Border(top: BorderSide(color: cs.outlineVariant)),
+            ),
             child: Row(
               children: [
                 Expanded(
                   child: Text(
                     entry.displayName,
-                    style: const TextStyle(fontSize: 9),
+                    style: TextStyle(fontSize: 9, color: cs.onSurface),
                     overflow: TextOverflow.ellipsis,
                   ),
                 ),
                 InkWell(
                   onTap: () => notifier.removeAsset(entry.assetPath),
-                  child: const Icon(Icons.close, size: 11),
+                  child: Icon(
+                    Icons.close,
+                    size: 11,
+                    color: cs.onSurface.withValues(alpha: 0.7),
+                  ),
                 ),
               ],
             ),

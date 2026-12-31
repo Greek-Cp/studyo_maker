@@ -492,6 +492,7 @@ class _TimelinePanelState extends ConsumerState<TimelinePanel> {
           totalMs: totalMs,
           tickColor: cs.outlineVariant,
           textColor: cs.onSurface.withValues(alpha: 0.7),
+          fontFamily: Theme.of(context).textTheme.bodySmall?.fontFamily,
         ),
       ),
     );
@@ -811,12 +812,14 @@ class _RulerPainter extends CustomPainter {
     required this.totalMs,
     required this.tickColor,
     required this.textColor,
+    this.fontFamily,
   });
 
   final double pxPerMs;
   final int totalMs;
   final Color tickColor;
   final Color textColor;
+  final String? fontFamily;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -836,7 +839,11 @@ class _RulerPainter extends CustomPainter {
       final tp = TextPainter(
         text: TextSpan(
           text: _fmt(ms),
-          style: TextStyle(fontSize: 9, color: textColor),
+          style: TextStyle(
+            fontSize: 9,
+            color: textColor,
+            fontFamily: fontFamily,
+          ),
         ),
         textDirection: TextDirection.ltr,
       )..layout();

@@ -38,6 +38,7 @@ class _CanvasEditorWidgetState extends State<CanvasEditorWidget> {
     kind: CanvasSelectionKind.artboard,
   );
   bool _didCenter = false;
+  String? _lastSceneKey;
 
   @override
   void initState() {
@@ -188,16 +189,20 @@ class _CanvasEditorWidgetState extends State<CanvasEditorWidget> {
   }
 
   void _syncViewport(Size size, CanvasArtboardModel artboard) {
+    final sceneKey =
+        '${widget.editorState.sceneFilePath ?? ''}|${artboard.width}x${artboard.height}';
+    final sceneChanged = _lastSceneKey != sceneKey;
     final needsSize = _viewport.state.viewportSize != size;
-    final needsCenter = !_didCenter && size != Size.zero;
-    if (!needsSize && !needsCenter) return;
+    final needsFit = (!_didCenter || sceneChanged) && size != Size.zero;
+    if (!needsSize && !needsFit) return;
 
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       if (needsSize) _viewport.updateViewportSize(size);
-      if (!_didCenter && size != Size.zero) {
-        _viewport.centerOnArtboard(artboard);
+      if ((!_didCenter || _lastSceneKey != sceneKey) && size != Size.zero) {
+        _viewport.fitArtboard(artboard);
         _didCenter = true;
+        _lastSceneKey = sceneKey;
       }
     });
   }
@@ -212,8 +217,7 @@ class _CanvasEditorWidgetState extends State<CanvasEditorWidget> {
           HardwareKeyboard.instance.isMetaPressed ||
           HardwareKeyboard.instance.isControlPressed;
       if (meta && event.logicalKey == LogicalKeyboardKey.digit0) {
-        _viewport.setZoom(1);
-        _viewport.centerOnArtboard(artboard);
+        _viewport.fitArtboard(artboard);
         return KeyEventResult.handled;
       }
       if (meta && event.logicalKey == LogicalKeyboardKey.equal) {
@@ -287,10 +291,14 @@ class _ZoomControls extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
     return Material(
-      color: Theme.of(context).colorScheme.surface,
-      borderRadius: BorderRadius.circular(24),
-      elevation: 3,
+      color: cs.surfaceContainer,
+      elevation: 1,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(24),
+        side: BorderSide(color: cs.outlineVariant),
+      ),
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
         child: Row(
@@ -317,12 +325,9 @@ class _ZoomControls extends StatelessWidget {
               icon: const Icon(Icons.add),
             ),
             IconButton(
-              tooltip: 'Reset zoom',
+              tooltip: 'Fit to view',
               iconSize: 16,
-              onPressed: () {
-                viewport.setZoom(1);
-                viewport.centerOnArtboard(artboard);
-              },
+              onPressed: () => viewport.fitArtboard(artboard),
               icon: const Icon(Icons.center_focus_strong_outlined),
             ),
           ],

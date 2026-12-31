@@ -259,7 +259,7 @@ class _FrameLayoutEditor extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final notifier = ref.read(editorProvider.notifier);
-    final textStyle = TextStyle(
+    final textStyle = Theme.of(context).textTheme.bodyMedium?.copyWith(
       fontSize: 12,
       color: Theme.of(context).colorScheme.onSurface,
     );
@@ -397,6 +397,7 @@ class _SvgPartsEditorState extends ConsumerState<_SvgPartsEditor> {
               ),
             ),
             FilledButton.tonalIcon(
+              key: const Key('open-svg-parts'),
               onPressed: idx == null || idx.parts.isEmpty
                   ? null
                   : () => SvgPartsDialog.show(context, widget.layer),
@@ -565,14 +566,14 @@ class _AnimationRow extends ConsumerWidget {
     final notifier = ref.read(editorProvider.notifier);
     final cs = Theme.of(context).colorScheme;
     final palette = _InspectorPalette(context);
-    return Container(
-      margin: const EdgeInsets.only(bottom: 6),
-      padding: const EdgeInsets.all(8),
-      decoration: BoxDecoration(
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 6),
+      child: Material(
         color: cs.surfaceContainerHigh,
         borderRadius: BorderRadius.circular(4),
-      ),
-      child: Column(
+        child: Padding(
+          padding: const EdgeInsets.all(8),
+          child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Row(
@@ -620,7 +621,7 @@ class _AnimationRow extends ConsumerWidget {
               isDense: true,
               decoration: _denseDecoration('Preset'),
               initialValue: track.preset,
-              style: TextStyle(
+              style: Theme.of(context).textTheme.bodyMedium?.copyWith(
                 fontSize: 12,
                 color: Theme.of(context).colorScheme.onSurface,
               ),
@@ -752,6 +753,8 @@ class _AnimationRow extends ConsumerWidget {
             ],
           ),
         ],
+          ),
+        ),
       ),
     );
   }
@@ -829,7 +832,10 @@ class _TriggerRow extends ConsumerWidget {
                   isDense: true,
                   decoration: _denseDecoration('Event'),
                   initialValue: t.event,
-                  style: TextStyle(fontSize: 12, color: cs.onSurface),
+                  style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                    fontSize: 12,
+                    color: cs.onSurface,
+                  ),
                   items: [
                     for (final e in TriggerEvent.values)
                       DropdownMenuItem(value: e, child: Text(e.label)),

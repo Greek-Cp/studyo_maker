@@ -250,7 +250,7 @@ class _EditorPageState extends ConsumerState<EditorPage> {
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
                     _panel(
-                      width: 260,
+                      width: 288,
                       child: const Column(
                         children: [
                           Expanded(child: LayersPanel()),

@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
@@ -5,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:uuid/uuid.dart';
 
 import '../models/scene_model.dart';
+import '../renderer/scene_renderer.dart';
 import '../services/project_storage_service.dart';
 import '../services/scene_io_service.dart';
 import '../state/editor_state.dart';
@@ -281,6 +283,7 @@ class _HomePageState extends ConsumerState<HomePage> {
                 ),
                 const Spacer(),
                 IconButton(
+                  key: const Key('home-theme-toggle'),
                   tooltip: themeMode == AppThemeMode.light
                       ? 'Switch to dark'
                       : 'Switch to light',
@@ -388,14 +391,16 @@ class _HomePageState extends ConsumerState<HomePage> {
           const SizedBox(height: 16),
           Expanded(
             child: GridView.builder(
+              padding: const EdgeInsets.only(bottom: 72),
               gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
-                maxCrossAxisExtent: 280,
+                maxCrossAxisExtent: 520,
                 mainAxisSpacing: 16,
                 crossAxisSpacing: 16,
-                childAspectRatio: 0.85,
+                childAspectRatio: 1.36,
               ),
               itemCount: _projects.length,
               itemBuilder: (_, i) => _ProjectCard(
+                key: ValueKey('project-card-${_projects[i].id}'),
                 entry: _projects[i],
                 onTap: () => _openProjectFromEntry(_projects[i]),
                 onDelete: () => _deleteProject(_projects[i]),
@@ -408,8 +413,9 @@ class _HomePageState extends ConsumerState<HomePage> {
   }
 }
 
-class _ProjectCard extends StatelessWidget {
+class _ProjectCard extends StatefulWidget {
   const _ProjectCard({
+    super.key,
     required this.entry,
     required this.onTap,
     required this.onDelete,
@@ -420,54 +426,135 @@ class _ProjectCard extends StatelessWidget {
   final VoidCallback onDelete;
 
   @override
+  State<_ProjectCard> createState() => _ProjectCardState();
+}
+
+class _ProjectCardState extends State<_ProjectCard> {
+  SceneModel? _scene;
+  String? _loadedPath;
+  DateTime? _loadedMtime;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadSceneSync();
+  }
+
+  @override
+  void didUpdateWidget(covariant _ProjectCard oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.entry.sceneFilePath != widget.entry.sceneFilePath ||
+        oldWidget.entry.lastModifiedAt != widget.entry.lastModifiedAt) {
+      _loadSceneSync();
+    } else {
+      _checkMtimeAndReload();
+    }
+  }
+
+  void _checkMtimeAndReload() {
+    final path = widget.entry.sceneFilePath;
+    final file = File(path);
+    if (!file.existsSync()) {
+      if (_scene != null) {
+        _scene = null;
+        _loadedPath = path;
+        _loadedMtime = null;
+      }
+      return;
+    }
+    final mtime = file.lastModifiedSync();
+    if (_loadedPath != path || _loadedMtime != mtime) {
+      _loadSceneSync();
+    }
+  }
+
+  void _loadSceneSync() {
+    final path = widget.entry.sceneFilePath;
+    _loadedPath = path;
+    final file = File(path);
+    if (!file.existsSync()) {
+      _scene = null;
+      _loadedMtime = null;
+      return;
+    }
+    try {
+      _loadedMtime = file.lastModifiedSync();
+      final raw = file.readAsStringSync();
+      final json = jsonDecode(raw) as Map<String, dynamic>;
+      _scene = SceneModel.fromJson(json);
+    } catch (_) {
+      _scene = null;
+    }
+  }
+
+  @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
+    final entry = widget.entry;
+    final scene = _scene;
     final dateStr = _formatDate(entry.lastModifiedAt ?? entry.createdAt);
+    final metaStr = scene == null
+        ? dateStr
+        : '${scene.canvasWidth.round()}×${scene.canvasHeight.round()} · '
+            '${scene.layers.length} layer${scene.layers.length == 1 ? '' : 's'} · '
+            '$dateStr';
 
     return Card(
       clipBehavior: Clip.antiAlias,
-      elevation: 2,
+      elevation: 0,
+      margin: EdgeInsets.zero,
+      color: cs.surfaceContainerLow,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(12),
-        side: BorderSide(color: cs.outlineVariant.withValues(alpha: 0.5)),
+        side: BorderSide(color: cs.outlineVariant),
       ),
       child: InkWell(
-        onTap: onTap,
+        onTap: widget.onTap,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            // Preview area.
+            // First-frame scene preview.
             Expanded(
-              child: Container(
-                color: cs.surfaceContainerHighest.withValues(alpha: 0.5),
-                child: _buildPreview(cs),
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  color: cs.surfaceContainerHighest.withValues(alpha: 0.5),
+                  border: Border(
+                    bottom: BorderSide(color: cs.outlineVariant),
+                  ),
+                ),
+                child: _buildPreview(cs, scene),
               ),
             ),
             // Info.
             Padding(
-              padding: const EdgeInsets.fromLTRB(12, 10, 8, 10),
+              padding: const EdgeInsets.fromLTRB(12, 10, 4, 10),
               child: Row(
+                crossAxisAlignment: CrossAxisAlignment.center,
                 children: [
                   Expanded(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
                       children: [
                         Text(
                           entry.name,
                           style: const TextStyle(
                             fontSize: 13,
                             fontWeight: FontWeight.w600,
+                            height: 1.25,
+                          ),
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                        const SizedBox(height: 4),
+                        Text(
+                          metaStr,
+                          style: TextStyle(
+                            fontSize: 11,
+                            color: cs.onSurface.withValues(alpha: 0.6),
                           ),
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
-                        ),
-                        const SizedBox(height: 2),
-                        Text(
-                          dateStr,
-                          style: TextStyle(
-                            fontSize: 11,
-                            color: cs.onSurface.withValues(alpha: 0.55),
-                          ),
                         ),
                       ],
                     ),
@@ -476,7 +563,7 @@ class _ProjectCard extends StatelessWidget {
                     iconSize: 18,
                     padding: EdgeInsets.zero,
                     onSelected: (v) {
-                      if (v == 'delete') onDelete();
+                      if (v == 'delete') widget.onDelete();
                     },
                     itemBuilder: (_) => const [
                       PopupMenuItem(
@@ -500,40 +587,48 @@ class _ProjectCard extends StatelessWidget {
     );
   }
 
-  Widget _buildPreview(ColorScheme cs) {
-    // Try to load a simple preview from the scene file.
-    final file = File(entry.sceneFilePath);
-    if (!file.existsSync()) {
+  Widget _buildPreview(ColorScheme cs, SceneModel? scene) {
+    if (scene == null) {
       return Center(
         child: Icon(
           Icons.broken_image_outlined,
           size: 40,
-          color: cs.onSurface.withValues(alpha: 0.2),
+          color: cs.onSurface.withValues(alpha: 0.25),
         ),
       );
     }
 
-    // Show a simple icon preview with the widget name.
-    return Center(
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(
-            Icons.animation,
-            size: 48,
-            color: cs.primary.withValues(alpha: 0.5),
-          ),
-          const SizedBox(height: 8),
-          Text(
-            entry.name,
-            style: TextStyle(
-              fontSize: 12,
-              color: cs.onSurface.withValues(alpha: 0.6),
-              fontWeight: FontWeight.w500,
+    // Small artboard on a neutral mat, so scenes keep their own edges.
+    return Padding(
+      padding: const EdgeInsets.all(14),
+      child: Center(
+        child: AspectRatio(
+          aspectRatio: scene.canvasWidth / scene.canvasHeight,
+          child: DecoratedBox(
+            position: DecorationPosition.foreground,
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(6),
+              border: Border.all(color: cs.outlineVariant),
             ),
-            textAlign: TextAlign.center,
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(6),
+              child: FittedBox(
+                fit: BoxFit.contain,
+                child: SceneRenderer(
+                  key: ValueKey(
+                    'card-preview-${widget.entry.id}-${scene.layers.length}',
+                  ),
+                  scene: scene,
+                  resolver: SceneAssetResolver(
+                    projectRoot: widget.entry.projectRoot,
+                  ),
+                  interactive: false,
+                  playAllAutoPlay: false,
+                ),
+              ),
+            ),
           ),
-        ],
+        ),
       ),
     );
   }
